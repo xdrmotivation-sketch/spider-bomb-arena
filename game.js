@@ -1,0 +1,1311 @@
+/* Spider Bomb Arena — browser glue: render 3D, input, HUD, lobby, hasil, suara.
+   Simulasi ada di game-logic.js (sumber kebenaran). File ini hanya presentasi + kontrol. */
+(function () {
+  'use strict';
+
+  const GL = window.GameLogic;
+  const $ = function (id) { return document.getElementById(id); };
+  const clamp = function (v, a, b) { return v < a ? a : (v > b ? b : v); };
+  const params = new URLSearchParams(location.search);
+  const STEP = 1 / 60;
+  const manualClock = params.get('manual') === '1'; // jam simulasi deterministik untuk pengujian browser
+  const testNoRender = manualClock && params.get('render') === 'off';
+
+  function fmtTime(sec) {
+    sec = Math.max(0, Math.ceil(sec));
+    return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  }
+  function fmtElapsed(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  }
+  function repeatChar(ch, n) { return new Array(n + 1).join(ch); }
+
+  // ---------- palet (sama dengan map.html) ----------
+  const SHIRTS = [0x4fc3f7, 0xffd54f, 0x81c784, 0xf06292, 0xba68c8, 0xff8a65, 0x4db6ac, 0xfff176];
+  const SHIRT_CSS = ['#4fc3f7', '#ffd54f', '#81c784', '#f06292', '#ba68c8', '#ff8a65', '#4db6ac', '#fff176'];
+  const PANTS = [0x2b3145, 0x3a2f3f, 0x2f3b34, 0x3a2f2f, 0x33415c];
+  const HAIRS = [0x2b2118, 0x3a2418, 0x1c1713, 0x4a3524, 0x5b4636];
+  const SKINS = [0xffd7ae, 0xf1c27d, 0xe0a370, 0xc68642, 0x8d5524];
+  function lookOf(i) {
+    return { female: i % 2 === 1, shirt: i % 8, pants: (i * 3 + 1) % 5, skin: (i * 2) % 5, hair: (i * 3) % 5, css: SHIRT_CSS[i % 8] };
+  }
+
+  // ---------- toast / feed / clipboard ----------
+  function toast(text, kind, ms) {
+    const wrap = $('toast-wrap');
+    if (!wrap) return;
+    const el = document.createElement('div');
+    el.className = 'toast' + (kind ? ' ' + kind : '');
+    el.textContent = text;
+    wrap.appendChild(el);
+    while (wrap.children.length > 3) wrap.removeChild(wrap.firstChild);
+    setTimeout(function () {
+      el.classList.add('out');
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 320);
+    }, ms || 2200);
+  }
+
+  function addFeed(rank, name, isMe) {
+    const feed = $('feed');
+    const row = document.createElement('div');
+    row.className = 'feed-row' + (isMe ? ' me' : '');
+    const rk = document.createElement('span'); rk.className = 'rk'; rk.textContent = '#' + rank;
+    const nm = document.createElement('b'); nm.textContent = name;
+    const tx = document.createElement('span'); tx.textContent = isMe ? 'KAMU meledak!' : 'terkena ledakan';
+    row.appendChild(rk); row.appendChild(nm); row.appendChild(tx);
+    feed.insertBefore(row, feed.firstChild);
+    while (feed.children.length > 5) feed.removeChild(feed.lastChild);
+    setTimeout(function () {
+      row.classList.add('out');
+      setTimeout(function () { if (row.parentNode) row.parentNode.removeChild(row); }, 420);
+    }, 5200);
+  }
+
+  function copyText(text, okMsg) {
+    function fallback() {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      toast(ok ? okMsg : 'Gagal menyalin — salin manual ya', ok ? 'good' : 'warn');
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { toast(okMsg, 'good'); }, fallback);
+    } else fallback();
+  }
+
+  function vibrate(pattern) {
+    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
+  }
+
+  // ---------- audio (WebAudio synth sederhana, tanpa file) ----------
+  const sfx = (function () {
+    let ctx = null, master = null, muted = false, noiseBuf = null;
+    function ensure() {
+      if (muted) return null;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!ctx) {
+        try {
+          ctx = new AC();
+          master = ctx.createGain(); master.gain.value = 0.4; master.connect(ctx.destination);
+        } catch (e) { ctx = null; return null; }
+      }
+      if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} }
+      return ctx;
+    }
+    function tone(type, f0, f1, dur, vol, delay) {
+      if (muted) return; const c = ensure(); if (!c) return;
+      const t = c.currentTime + (delay || 0);
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(Math.max(20, f0), t);
+      if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.04);
+    }
+    function noise(dur, vol, freq, q) {
+      if (muted) return; const c = ensure(); if (!c) return;
+      if (!noiseBuf) {
+        noiseBuf = c.createBuffer(1, Math.floor(c.sampleRate * 1.2), c.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      const t = c.currentTime;
+      const src = c.createBufferSource(); src.buffer = noiseBuf;
+      const f = c.createBiquadFilter(); f.type = 'lowpass';
+      f.frequency.setValueAtTime(freq, t);
+      f.frequency.exponentialRampToValueAtTime(Math.max(60, freq * 0.16), t + dur);
+      f.Q.value = q || 0.8;
+      const g = c.createGain(); g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(f); f.connect(g); g.connect(master); src.start(t); src.stop(t + dur + 0.05);
+    }
+    return {
+      unlock: function () { ensure(); },
+      toggle: function () {
+        muted = !muted;
+        if (master) master.gain.value = muted ? 0 : 0.4;
+        if (!muted) ensure();
+        return muted;
+      },
+      click: function () { tone('triangle', 660, 880, 0.07, 0.16); },
+      tick: function () { tone('square', 420, 420, 0.1, 0.14); },
+      go: function () { tone('square', 620, 990, 0.24, 0.18); },
+      attach: function () { tone('sawtooth', 200, 70, 0.42, 0.3); tone('square', 95, 60, 0.3, 0.16, 0.05); },
+      tap: function (step) { tone('triangle', 300 + step * 44, 430 + step * 48, 0.05, 0.18); },
+      detach: function () { tone('sine', 320, 900, 0.22, 0.24); noise(0.16, 0.1, 2400, 1.2); },
+      boom: function (big) { noise(big ? 0.85 : 0.5, big ? 0.7 : 0.3, big ? 900 : 720, 0.9); tone('sine', big ? 135 : 110, 34, big ? 0.7 : 0.45, big ? 0.55 : 0.24); },
+      shrink: function () { tone('sawtooth', 420, 190, 0.28, 0.1); },
+      sudden: function () {
+        for (let i = 0; i < 3; i++) {
+          tone('sawtooth', 520, 780, 0.22, 0.2, i * 0.26);
+          tone('sawtooth', 780, 520, 0.22, 0.2, i * 0.26 + 0.13);
+        }
+      },
+      win: function () { [523, 659, 784, 1047].forEach(function (f, i) { tone('triangle', f, f, 0.3, 0.22, i * 0.13); }); },
+      lose: function () { [392, 330, 262, 196].forEach(function (f, i) { tone('triangle', f, f, 0.3, 0.17, i * 0.14); }); }
+    };
+  })();
+
+  // ============================================================
+  // SCENE 3D
+  // ============================================================
+  const touchMode = params.get('touch') === '1' ||
+    (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+    (('ontouchstart' in window) && navigator.maxTouchPoints > 0);
+  if (touchMode) document.documentElement.classList.add('touch');
+
+  const W = 60, D = 60, WALL_T = 1.2, WALL_H = 3;
+  const FRAGS = GL.FRAGS;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b0f17);
+
+  const cam = new THREE.OrthographicCamera(-40, 40, 40, -40, 1, 400);
+  const CAM_TARGET = new THREE.Vector3(0, 0.6, 0);
+  const CAM_DIR = new THREE.Vector3(1, 1, 1).normalize();
+  const CAM_DIST = 110;
+  const CAM_BASE = CAM_TARGET.clone().addScaledVector(CAM_DIR, CAM_DIST);
+
+  // Perangkat dengan RAM/CPU terbatas memakai resolusi dan bayangan lebih ringan.
+  const lightDevice = (navigator.deviceMemory && navigator.deviceMemory <= 4) || navigator.hardwareConcurrency <= 2;
+  const lowGfx = params.get('gfx') === 'low' || (params.get('gfx') !== 'high' && lightDevice);
+  const renderer = new THREE.WebGLRenderer({ antialias: !lowGfx, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(manualClock ? 0.5 : Math.min(window.devicePixelRatio || 1, lowGfx ? 1 : 1.5));
+  renderer.shadowMap.enabled = !lowGfx;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  $('stage').appendChild(renderer.domElement);
+
+  // framing: proyeksikan kotak arena ke bidang kamera supaya selalu pas
+  cam.position.copy(CAM_BASE);
+  cam.up.set(0, 1, 0);
+  cam.lookAt(CAM_TARGET);
+  cam.updateMatrixWorld(true);
+
+  const camBounds = (function () {
+    const fwd = CAM_DIR.clone().negate();
+    const right = new THREE.Vector3().crossVectors(fwd, cam.up).normalize();
+    const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
+    const half = W / 2 + WALL_T / 2 + 0.1;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let ix = -1; ix <= 1; ix += 2) {
+      for (let iz = -1; iz <= 1; iz += 2) {
+        for (let iy = 0; iy < 2; iy++) {
+          const p = new THREE.Vector3(ix * half, iy ? WALL_H + 0.24 : 0, iz * half).sub(CAM_TARGET);
+          const sx = p.dot(right), sy = p.dot(up);
+          minX = Math.min(minX, sx); maxX = Math.max(maxX, sx);
+          minY = Math.min(minY, sy); maxY = Math.max(maxY, sy);
+        }
+      }
+    }
+    return { minX: minX, maxX: maxX, minY: minY, maxY: maxY };
+  })();
+
+  function fitCamera() {
+    const aspect = window.innerWidth / window.innerHeight;
+    const bw = camBounds.maxX - camBounds.minX;
+    const bh = camBounds.maxY - camBounds.minY;
+    const cx = (camBounds.minX + camBounds.maxX) / 2;
+    const cy = (camBounds.minY + camBounds.maxY) / 2;
+    const mapFill = 0.94;
+    const viewH = Math.max(bh / mapFill, (bw / mapFill) / aspect);
+    const viewW = viewH * aspect;
+    cam.left = cx - viewW / 2; cam.right = cx + viewW / 2;
+    cam.top = cy + viewH / 2; cam.bottom = cy - viewH / 2;
+    cam.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+  fitCamera();
+  window.addEventListener('resize', fitCamera);
+
+  // ---------- lights ----------
+  scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x1a2030, 0.62));
+  const sun = new THREE.DirectionalLight(0xfff1dd, 0.95);
+  sun.position.set(22, 52, -30);
+  sun.castShadow = !lowGfx;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -54; sun.shadow.camera.right = 54;
+  sun.shadow.camera.top = 54; sun.shadow.camera.bottom = -54;
+  sun.shadow.camera.near = 5; sun.shadow.camera.far = 150;
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02;
+  scene.add(sun, sun.target);
+  const rim = new THREE.DirectionalLight(0x6ea8ff, 0.4);
+  rim.position.set(-26, 30, 34);
+  scene.add(rim);
+
+  // ---------- arena floor ----------
+  const apron = new THREE.Mesh(new THREE.BoxGeometry(W + 8, 0.6, D + 8), new THREE.MeshStandardMaterial({ color: 0x161d2b, roughness: 0.95 }));
+  apron.position.y = -0.55; apron.receiveShadow = true; scene.add(apron);
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(W, 0.5, D), new THREE.MeshStandardMaterial({ color: 0x2f3a4e, roughness: 0.92 }));
+  floor.position.y = -0.25; floor.receiveShadow = true; scene.add(floor);
+  const grid = new THREE.GridHelper(W, 20, 0x4c5f7d, 0x3a4860);
+  grid.position.y = 0.02; grid.material.transparent = true; grid.material.opacity = 0.85; scene.add(grid);
+
+  // ---------- walls ----------
+  const wallMat = {
+    innerBody: new THREE.MeshStandardMaterial({ color: 0x8f9bb3, roughness: 0.8 }),
+    innerCap: new THREE.MeshStandardMaterial({ color: 0xc9d4e6, roughness: 0.72 }),
+    outerBody: new THREE.MeshStandardMaterial({ color: 0x3f4d68, roughness: 0.85 }),
+    outerCap: new THREE.MeshStandardMaterial({ color: 0x59b9df, roughness: 0.6, emissive: 0x082b3a, emissiveIntensity: 0.45 })
+  };
+  function addWall(x, z, w, d, bodyMat, capMat) {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, WALL_H, d), bodyMat);
+    body.position.set(x, WALL_H / 2, z); body.castShadow = true; body.receiveShadow = true; scene.add(body);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.16, d + 0.08), capMat);
+    cap.position.set(x, WALL_H + 0.08, z); cap.castShadow = true; cap.receiveShadow = true; scene.add(cap);
+    return [body, cap];
+  }
+  const T = WALL_T;
+  addWall(0, -D / 2, W + T * 2, T, wallMat.outerBody, wallMat.outerCap);
+  addWall(0, D / 2, W + T * 2, T, wallMat.outerBody, wallMat.outerCap);
+  addWall(-W / 2, 0, T, D + T * 2, wallMat.outerBody, wallMat.outerCap);
+  addWall(W / 2, 0, T, D + T * 2, wallMat.outerBody, wallMat.outerCap);
+  const innerWalls = FRAGS.map(function (f) { return addWall(f[0], f[1], f[2], f[3], wallMat.innerBody, wallMat.innerCap); });
+  function applyWalls(ids) {
+    for (let i = 0; i < innerWalls.length; i++) {
+      const on = ids.indexOf(i) >= 0;
+      innerWalls[i][0].visible = on; innerWalls[i][1].visible = on;
+    }
+  }
+
+  // ---------- batas arena menyusut (force field + zona gelap di luar) ----------
+  const boundaryMat = new THREE.MeshBasicMaterial({ color: 0x5fd0f5, transparent: true, opacity: 0.9 });
+  const boundaryGroup = new THREE.Group();
+  const beamGeo = new THREE.BoxGeometry(1, 1, 1);
+  for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(beamGeo, boundaryMat); m.position.y = 0.3; boundaryGroup.add(m); }
+  scene.add(boundaryGroup);
+  const dangerMat = new THREE.MeshBasicMaterial({ color: 0x04060b, transparent: true, opacity: 0.68, depthWrite: false });
+  const dangerGroup = new THREE.Group();
+  const planeGeo = new THREE.PlaneGeometry(1, 1); planeGeo.rotateX(-Math.PI / 2);
+  for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(planeGeo, dangerMat); m.position.y = 0.045; dangerGroup.add(m); }
+  scene.add(dangerGroup);
+  let visHalf = 30;
+  function setBoundaryVisual(h) {
+    h = clamp(h, 11, 30);
+    const TT = 0.4, H = 0.62, side = 2 * h;
+    const b = boundaryGroup.children; // 0:-z 1:+z 2:-x 3:+x
+    b[0].scale.set(side + TT, H, TT); b[0].position.set(0, 0.3, -h);
+    b[1].scale.set(side + TT, H, TT); b[1].position.set(0, 0.3, h);
+    b[2].scale.set(TT, H, side + TT); b[2].position.set(-h, 0.3, 0);
+    b[3].scale.set(TT, H, side + TT); b[3].position.set(h, 0.3, 0);
+    const gap = 30 - h;
+    const d = dangerGroup.children; // 0:-z 1:+z 2:-x 3:+x
+    if (gap > 0.01) {
+      dangerGroup.visible = true;
+      d[0].scale.set(60, 1, gap); d[0].position.set(0, 0.045, -(h + gap / 2));
+      d[1].scale.set(60, 1, gap); d[1].position.set(0, 0.045, (h + gap / 2));
+      d[2].scale.set(gap, 1, side); d[2].position.set(-(h + gap / 2), 0.045, 0);
+      d[3].scale.set(gap, 1, side); d[3].position.set((h + gap / 2), 0.045, 0);
+    } else dangerGroup.visible = false;
+  }
+  setBoundaryVisual(30);
+
+  // ---------- ledakan FX pool ----------
+  const fxList = [];
+  (function initFx() {
+    const pGeo = new THREE.BoxGeometry(0.42, 0.42, 0.42);
+    const ringGeo = new THREE.RingGeometry(0.82, 1.0, 48); ringGeo.rotateX(-Math.PI / 2);
+    const cols = [0xffe066, 0xff9a3d, 0xff5a2e, 0xfff3c4, 0xff7a45];
+    for (let i = 0; i < 3; i++) {
+      const group = new THREE.Group(); group.visible = false; scene.add(group);
+      const parts = [];
+      for (let k = 0; k < 18; k++) {
+        const mat = new THREE.MeshBasicMaterial({ color: cols[k % cols.length], transparent: true, opacity: 1 });
+        const m = new THREE.Mesh(pGeo, mat); group.add(m);
+        parts.push({ m: m, mat: mat, vx: 0, vy: 0, vz: 0, rx: 0, rz: 0 });
+      }
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+      const ring = new THREE.Mesh(ringGeo, ringMat); ring.position.y = 0.25; group.add(ring);
+      const light = new THREE.PointLight(0xffb060, 0, 26, 1.6); light.position.y = 2.2; group.add(light);
+      fxList.push({ group: group, parts: parts, ring: ring, ringMat: ringMat, light: light, life: 0, dur: 0.8, active: false, big: false });
+    }
+  })();
+  let fxCursor = 0;
+  function spawnExplosion(x, z, big) {
+    const fx = fxList[fxCursor++ % fxList.length];
+    fx.active = true; fx.life = 0; fx.dur = big ? 0.95 : 0.8; fx.big = !!big;
+    fx.group.visible = true; fx.group.position.set(x, 0.55, z);
+    const power = big ? 1.28 : 1.0;
+    for (let k = 0; k < fx.parts.length; k++) {
+      const p = fx.parts[k];
+      const a = (k / fx.parts.length) * Math.PI * 2 + Math.random() * 0.5;
+      const sp = (4.5 + Math.random() * 9.5) * power;
+      p.vx = Math.cos(a) * sp; p.vz = Math.sin(a) * sp; p.vy = (4 + Math.random() * 9) * power;
+      p.rx = (Math.random() - 0.5) * 14; p.rz = (Math.random() - 0.5) * 14;
+      p.m.position.set(Math.cos(a) * 0.4, Math.random() * 1.2, Math.sin(a) * 0.4);
+      p.m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+      p.m.scale.setScalar(0.7 + Math.random() * 0.9);
+      p.mat.opacity = 1;
+    }
+    fx.ring.scale.setScalar(0.6); fx.ringMat.opacity = 0.85;
+    fx.light.intensity = big ? 4.5 : 2.8;
+  }
+  function updateFx(dt) {
+    for (let i = 0; i < fxList.length; i++) {
+      const fx = fxList[i]; if (!fx.active) continue;
+      fx.life += dt;
+      const k = fx.life / fx.dur;
+      if (k >= 1) { fx.active = false; fx.group.visible = false; fx.light.intensity = 0; continue; }
+      for (let j = 0; j < fx.parts.length; j++) {
+        const p = fx.parts[j];
+        p.vy -= 24 * dt;
+        p.m.position.x += p.vx * dt; p.m.position.y += p.vy * dt; p.m.position.z += p.vz * dt;
+        if (p.m.position.y < 0.1) { p.m.position.y = 0.1; p.vy *= -0.35; p.vx *= 0.7; p.vz *= 0.7; }
+        p.m.rotation.x += p.rx * dt; p.m.rotation.z += p.rz * dt;
+        const s = Math.max(0.01, 1 - k * (0.9 + (j % 3) * 0.25));
+        p.m.scale.setScalar(s * (fx.big ? 1.25 : 1));
+        p.mat.opacity = Math.max(0, 1 - k * 1.05);
+      }
+      fx.ring.scale.setScalar(0.6 + k * (fx.big ? 14 : 10));
+      fx.ringMat.opacity = Math.max(0, 0.85 * (1 - k * 1.4));
+      fx.light.intensity = (fx.big ? 4.5 : 2.8) * Math.pow(1 - k, 2);
+    }
+  }
+
+  // ---------- state bersama ----------
+  let screen = 'menu';            // menu | lobby | game | results
+  let sim = null;
+  let attachUiOn = false;
+  let resultsShown = false;
+  let attractPositions = [];
+
+  // ---------- 50 karakter (detail 'lite' untuk performa) ----------
+  const TOTAL = 50;
+  const avatars = [];
+  for (let i = 0; i < TOTAL; i++) {
+    const look = lookOf(i);
+    const g = CharacterModel.create({
+      gender: look.female ? 'female' : 'male',
+      shirt: SHIRTS[look.shirt], pants: PANTS[look.pants], skin: SKINS[look.skin], hair: HAIRS[look.hair],
+      shoes: 0xf1f5f9, accent: 0xffd166, detail: 'lite'
+    });
+    g.userData.anim = { phase: (i * 1.37) % 6.28, amp: 0 };
+    g.userData.idx = i;
+    scene.add(g);
+    avatars.push(g);
+  }
+
+  // ---------- highlight karakter sendiri: ring + panah + label KAMU ----------
+  function rr(x, a, b, w, h, r) {
+    x.beginPath(); x.moveTo(a + r, b);
+    x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r);
+    x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath();
+  }
+  function makeLabelSprite(text, bg, fg, border) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 96;
+    const x = c.getContext('2d');
+    rr(x, 18, 14, 220, 68, 22); x.fillStyle = bg; x.fill();
+    x.lineWidth = 6; x.strokeStyle = border; x.stroke();
+    x.font = '900 44px "Segoe UI", Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillStyle = fg; x.fillText(text, 128, 51);
+    const tex = new THREE.CanvasTexture(c); tex.anisotropy = 4;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+    sp.renderOrder = 30;
+    return sp;
+  }
+  const ownGroup = new THREE.Group();
+  const ownRingGeo = new THREE.RingGeometry(0.96, 1.28, 44); ownRingGeo.rotateX(-Math.PI / 2);
+  const ownRingMat = new THREE.MeshBasicMaterial({ color: 0x5fd0f5, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false });
+  const ownRing = new THREE.Mesh(ownRingGeo, ownRingMat); ownRing.position.y = 0.075; ownGroup.add(ownRing);
+  const ownPulseGeo = new THREE.RingGeometry(1.42, 1.58, 44); ownPulseGeo.rotateX(-Math.PI / 2);
+  const ownPulseMat = new THREE.MeshBasicMaterial({ color: 0x5fd0f5, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
+  const ownPulse = new THREE.Mesh(ownPulseGeo, ownPulseMat); ownPulse.position.y = 0.07; ownGroup.add(ownPulse);
+  const ownArrowGeo = new THREE.ConeGeometry(0.42, 0.82, 4);
+  ownArrowGeo.rotateZ(Math.PI); ownArrowGeo.rotateY(Math.PI / 4);
+  const ownArrowMat = new THREE.MeshBasicMaterial({ color: 0x8fe6ff });
+  const ownArrow = new THREE.Mesh(ownArrowGeo, ownArrowMat); ownGroup.add(ownArrow);
+  const ownLabel = makeLabelSprite('KAMU', 'rgba(7,13,23,0.94)', '#a8ecff', 'rgba(95,208,245,0.95)');
+  ownLabel.scale.set(2.5, 0.94, 1); ownGroup.add(ownLabel);
+  ownGroup.visible = false; scene.add(ownGroup);
+
+  // ---------- bom laba-laba ----------
+  function makeBombVis() {
+    const g = SpiderBombModel.create({ timerText: '5.0' });
+    const u = g.userData;
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xff5a4d, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(3.2, 3.75, 56), ringMat);
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.07; g.add(ring);
+    scene.add(g);
+    return { g: g, u: u, ring: ring, ringMat: ringMat, timerStr: '5.0', scaleVis: 1, prevState: '' };
+  }
+  const bombs = [makeBombVis(), makeBombVis()];
+
+  // ---------- sinkronisasi scene ----------
+  function syncAvatars(dt, t, activeSim) {
+    for (let i = 0; i < TOTAL; i++) {
+      const a = avatars[i], u = a.userData, anim = u.anim;
+      const p = activeSim ? activeSim.players[i] : attractPositions[i];
+      if (!p || (activeSim && !p.alive)) { a.visible = false; continue; }
+      a.visible = true;
+      let px = p.x, pz = p.z;
+      const smooth = 1 - Math.exp(-Math.max(0, dt) * 22);
+      let yawDelta = (p.yaw - a.rotation.y + Math.PI * 3) % (Math.PI * 2) - Math.PI;
+      a.rotation.y += yawDelta * smooth;
+      const attached = !!(activeSim && p.attachedBombId >= 0 && p.alive);
+      const moving = activeSim ? Math.hypot(p.vx, p.vz) : 0;
+      const speedF = clamp(moving / 8.2, 0, 1);
+      anim.amp += (speedF - anim.amp) * Math.min(1, dt * 10);
+      anim.phase += dt * (4 + moving * 1.15);
+      if (attached) {
+        const fl = Math.sin(t * 26 + i * 1.3);
+        if (u.armL) { u.armL.rotation.x = -2.5 + fl * 0.5; u.armL.rotation.z = -0.25 + fl * 0.15; }
+        if (u.armR) { u.armR.rotation.x = -2.5 - fl * 0.5; u.armR.rotation.z = 0.25 + fl * 0.15; }
+        if (u.legL) u.legL.rotation.x = fl * 0.35;
+        if (u.legR) u.legR.rotation.x = -fl * 0.35;
+        u.rig.position.y = Math.abs(Math.sin(t * 17 + i)) * 0.2;
+        u.rig.rotation.z = Math.sin(t * 31 + i) * 0.07;
+        px += Math.sin(t * 47 + i * 3) * 0.045;
+        pz += Math.cos(t * 41 + i * 2) * 0.045;
+      } else {
+        const sw = Math.sin(anim.phase) * anim.amp;
+        const sw2 = Math.sin(anim.phase + Math.PI) * anim.amp;
+        if (u.legL) u.legL.rotation.x = sw * 0.78;
+        if (u.legR) u.legR.rotation.x = sw2 * 0.78;
+        if (u.armL) { u.armL.rotation.x = sw2 * 0.62; u.armL.rotation.z = -0.05; }
+        if (u.armR) { u.armR.rotation.x = sw * 0.62; u.armR.rotation.z = 0.05; }
+        u.rig.position.y = Math.abs(Math.sin(anim.phase)) * 0.07 * anim.amp + Math.sin(t * 2.1 + i * 0.7) * 0.012;
+        u.rig.rotation.z = 0;
+      }
+      if (u.ponytail) {
+        u.ponytail.rotation.x = 0.22 * anim.amp + Math.sin(anim.phase + i) * 0.14 * anim.amp + (attached ? Math.sin(t * 20 + i) * 0.25 : 0);
+      }
+      a.position.x += (px - a.position.x) * smooth;
+      a.position.z += (pz - a.position.z) * smooth;
+    }
+  }
+
+  function syncBombs(dt, t, activeSim) {
+    for (let b = 0; b < bombs.length; b++) {
+      const vis = bombs[b], u = vis.u, g = vis.g, ring = vis.ring, ringMat = vis.ringMat;
+      const s = activeSim ? activeSim.bombs[b] : null;
+      const sp = GL.BOMB_SPAWNS[b];
+      let state = 'idle';
+      let x = sp.x, z = sp.z;
+      let yaw = Math.sin(t * 0.45 + b * 2.1) * 0.45;
+      let fuseText = '5.0';
+      if (s) { state = s.state; x = s.x; z = s.z; yaw = s.yaw; fuseText = s.nextFuse.toFixed(1); }
+      if (s && state === 'respawn') { g.visible = false; vis.scaleVis = 0.05; vis.timerStr = ''; vis.prevState = state; continue; }
+      if (s && vis.prevState === 'respawn') vis.scaleVis = 0.1;
+      if (s) vis.prevState = state;
+      vis.scaleVis += (1 - vis.scaleVis) * Math.min(1, dt * 9);
+      const sc = vis.scaleVis;
+      g.visible = true;
+      g.scale.setScalar(sc);
+      const smooth = 1 - Math.exp(-Math.max(0, dt) * 25);
+      g.position.x += (x - g.position.x) * smooth;
+      g.position.z += (z - g.position.z) * smooth;
+      let yawDelta = (yaw - g.rotation.y + Math.PI * 3) % (Math.PI * 2) - Math.PI;
+      g.rotation.y += yawDelta * smooth;
+      ring.rotation.z = t * 0.6;
+
+      let pulseRate = 6, bob = 0.14, hop = 0, ringOp = 0.16, ringCol = 0xff8a6a, ringScale = 1;
+      if (state === 'attached' && s) {
+        pulseRate = 18; hop = 0.22;
+        ringOp = 0;
+        fuseText = Math.max(0, s.fuse).toFixed(1);
+        g.position.x = x + Math.sin(t * 53 + b) * 0.04;
+        g.position.z = z + Math.cos(t * 47 + b) * 0.04;
+      } else if (state === 'hunt' && s) {
+        pulseRate = 7; hop = 0.18;
+        ringOp = 0.22 + 0.16 * (0.5 + 0.5 * Math.sin(t * 5.5 + b * 1.7)); ringCol = 0xff4d4d;
+        ringScale = 1 + 0.05 * Math.sin(t * 5.5 + b * 1.7);
+      } else if (state === 'cooldown' && s) {
+        pulseRate = 3.5; ringOp = 0.16; ringCol = 0xffb347;
+      } else {
+        ringOp = 0.14 + 0.06 * Math.sin(t * 2 + b); ringCol = 0xff8f6a;
+      }
+      if (state === 'attached') {
+        u.rig.position.y = Math.abs(Math.sin(t * 16 + b * 2)) * hop;
+        u.rig.rotation.z = 0;
+      } else {
+        const launch = s && state === 'cooldown' && s.launchT > 0;
+        u.rig.position.y = (launch ? s.launchHeight : 0) + Math.abs(Math.sin(t * 2.2 + b * 1.7)) * bob + (state === 'hunt' ? Math.abs(Math.sin(t * 9 + b)) * hop : 0);
+        u.rig.rotation.z = launch ? Math.sin(t * 42 + b) * 0.24 : 0;
+      }
+
+      const pulse = 0.75 + 0.25 * Math.sin(t * pulseRate + b * 2.4);
+      u.spark.scale.setScalar((state === 'attached' ? 1.05 : 0.8) + 0.35 * pulse);
+      u.spark.rotation.z = t * 1.4 + b;
+      if (u.glow) u.glow.scale.setScalar((state === 'attached' ? 2.3 : 1.9) + 0.5 * pulse);
+      u.light.intensity = (state === 'attached' ? 1.2 : 0.65) + 0.55 * pulse;
+      if (u.bandMat) u.bandMat.emissiveIntensity = 0.72 + 0.22 * pulse;
+      ringMat.opacity = clamp(ringOp * sc, 0, 1);
+      ringMat.color.setHex(ringCol);
+      ring.scale.setScalar(ringScale);
+      if (fuseText !== vis.timerStr) { vis.timerStr = fuseText; u.timer.draw(fuseText); }
+    }
+  }
+
+  let shrinkFlash = 0;
+  function syncBoundary(dt, t, activeSim) {
+    const target = activeSim ? activeSim.halfSize : 30;
+    if (Math.abs(target - visHalf) > 4) visHalf = target;
+    visHalf += (target - visHalf) * Math.min(1, dt * 6);
+    if (Math.abs(target - visHalf) < 0.01) visHalf = target;
+    setBoundaryVisual(visHalf);
+    shrinkFlash = Math.max(0, shrinkFlash - dt * 2.2);
+    const sudden = !!(activeSim && activeSim.suddenDeath);
+    boundaryMat.color.setHex(shrinkFlash > 0.08 ? 0xffe066 : (sudden ? 0xff5a4d : 0x5fd0f5));
+    boundaryMat.opacity = clamp(0.78 + 0.14 * Math.sin(t * (sudden ? 7 : 2.6)) + shrinkFlash * 0.2, 0, 1);
+  }
+
+  function syncHighlight(t, activeSim) {
+    if (screen !== 'game' || !activeSim || resultsShown) { ownGroup.visible = false; return; }
+    const p = activeSim.players[0];
+    if (!p.alive) { ownGroup.visible = false; return; }
+    ownGroup.visible = true;
+    ownGroup.position.set(p.x, 0, p.z);
+    const attached = p.attachedBombId >= 0;
+    const col = attached ? 0xff5548 : 0x5fd0f5;
+    ownRingMat.color.setHex(col); ownPulseMat.color.setHex(col);
+    ownArrowMat.color.setHex(attached ? 0xff6a55 : 0x8fe6ff);
+    const hover = 5.55 + Math.sin(t * 3.4) * 0.22;
+    ownArrow.position.y = hover;
+    ownLabel.position.y = hover + 0.98;
+    ownPulse.scale.setScalar(1 + 0.12 * (0.5 + 0.5 * Math.sin(t * 4.2)));
+    ownPulseMat.opacity = 0.3 + 0.3 * (0.5 + 0.5 * Math.sin(t * 4.2 + Math.PI));
+  }
+
+  // ---------- kamera + shake + render ----------
+  let shakeT = 0, shakeDur = 0.35, shakeAmp = 0;
+  function addShake(amp, dur) { shakeAmp = Math.max(shakeAmp, amp); shakeDur = dur || 0.35; shakeT = Math.max(shakeT, shakeDur); }
+  const camPos = new THREE.Vector3();
+  const camDriftDir = new THREE.Vector3();
+  const Y_AXIS = new THREE.Vector3(0, 1, 0);
+  function renderFrame(dt, t) {
+    if (screen === 'game' || screen === 'results') {
+      camPos.copy(CAM_BASE);
+    } else {
+      const ang = Math.sin(t * 0.14) * 0.045;
+      camDriftDir.copy(CAM_DIR).applyAxisAngle(Y_AXIS, ang);
+      camPos.copy(CAM_TARGET).addScaledVector(camDriftDir, CAM_DIST);
+    }
+    let k = 0;
+    if (shakeT > 0) {
+      shakeT = Math.max(0, shakeT - dt);
+      const f = shakeT / shakeDur;
+      k = shakeAmp * f * f;
+      if (shakeT <= 0) shakeAmp = 0;
+    }
+    if (attachUiOn && screen === 'game') k += 0.055;
+    if (k > 0) {
+      camPos.x += Math.sin(t * 97) * k;
+      camPos.y += Math.sin(t * 113 + 1.3) * k * 0.6;
+      camPos.z += Math.cos(t * 89) * k;
+    }
+    cam.position.copy(camPos);
+    cam.lookAt(CAM_TARGET);
+    renderer.render(scene, cam);
+  }
+
+  // ============================================================
+  // FLOW GAME + HUD
+  // ============================================================
+  let roomCode = '';
+  let playerName = 'Pemain';
+  let lobbyTimer = null;
+  let lobbyReady = false;
+  let gameBotCount = 9;
+  let pendingResults = false;
+  let resultsAt = 0;
+  let elimAutoTimer = null;
+  let cdLast = '';
+  let suddenBannerTimer = null;
+  let fastFactor = 1;
+  let debugMode = '';
+  let debugAttachDone = false;
+  let hudCache = {};
+
+  const attractSim = GL.createSim({ seed: 4242, rosterSeed: 20261217, playerName: 'Kamu', botCount: 9 });
+  attractPositions = attractSim.players.map(function (p) { return { x: p.x, z: p.z, yaw: p.yaw }; });
+
+  function setText(id, txt) {
+    if (hudCache[id] !== txt) { hudCache[id] = txt; const el = $(id); if (el) el.textContent = txt; }
+  }
+
+  function updateAttachUI() {
+    const human = sim ? sim.players[0] : null;
+    const attached = !!(sim && sim.phase === 'playing' && human && human.alive && human.attachedBombId >= 0);
+    if (attached !== attachUiOn) {
+      attachUiOn = attached;
+      $('attach-panel').classList.toggle('hidden', !attached);
+      $('alarm').classList.toggle('on', attached);
+      $('mash-btn').classList.toggle('urgent', attached);
+      if (!attached) $('alarm').classList.remove('crit');
+    }
+    if (!attached) return;
+    const bomb = sim.bombs[human.attachedBombId];
+    if (!bomb) return;
+    const f = clamp(bomb.fuse / (bomb.fuseMax || 5), 0, 1);
+    $('fuse-fill').style.width = (f * 100).toFixed(1) + '%';
+    $('fuse-text').textContent = Math.max(0, bomb.fuse).toFixed(1) + 's';
+    const m = clamp(human.mash / sim.cfg.DETACH_MASH, 0, 1);
+    $('mash-fill').style.width = (m * 100).toFixed(0) + '%';
+    $('mash-text').textContent = human.mash + '/' + sim.cfg.DETACH_MASH;
+    $('alarm').classList.toggle('crit', bomb.fuse < 2.0);
+  }
+
+  function resetAttachUi() {
+    attachUiOn = false;
+    $('attach-panel').classList.add('hidden');
+    $('alarm').classList.remove('on');
+    $('alarm').classList.remove('crit');
+    $('mash-btn').classList.remove('urgent');
+  }
+
+  function updateGameHud() {
+    if (!sim) return;
+    setText('alive-n', String(sim.aliveCount));
+    setText('arena-pct', Math.round(sim.halfSize / sim.baseHalf * 100) + '%');
+    setText('wall-count', String(sim.wallIds.length));
+    setText('timer-text', fmtTime(sim.timeLeft));
+    setText('spec-left', String(Math.max(0, sim.aliveCount)));
+    $('timer-pill').classList.toggle('sudden', sim.suddenDeath);
+    $('phase-badge').classList.toggle('hidden', !sim.suddenDeath);
+    updateAttachUI();
+  }
+
+  function updateCountdownUI() {
+    const el = $('countdown'), num = $('countdown-num');
+    if (!sim || screen !== 'game') { el.classList.add('hidden'); return; }
+    if (sim.phase === 'countdown') {
+      const n = Math.max(1, Math.ceil(sim.countdown));
+      if (String(n) !== cdLast) {
+        cdLast = String(n);
+        el.classList.remove('hidden'); num.classList.remove('go'); num.textContent = String(n);
+        num.style.animation = 'none'; void num.offsetWidth; num.style.animation = '';
+        sfx.tick();
+      }
+    } else if (sim.phase === 'playing' && sim.elapsed < 0.95 && cdLast !== 'GO') {
+      cdLast = 'GO';
+      el.classList.remove('hidden'); num.textContent = 'MULAI!'; num.classList.add('go');
+      num.style.animation = 'none'; void num.offsetWidth; num.style.animation = '';
+      sfx.go();
+    } else if (cdLast !== 'done' && cdLast !== '' && (sim.phase === 'ended' || sim.elapsed >= 0.95)) {
+      cdLast = 'done'; el.classList.add('hidden');
+    }
+  }
+
+  function showSuddenBanner() {
+    const el = $('sudden-banner');
+    el.classList.remove('hidden');
+    el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+    if (suddenBannerTimer) clearTimeout(suddenBannerTimer);
+    suddenBannerTimer = setTimeout(function () { el.classList.add('hidden'); suddenBannerTimer = null; }, 3600);
+  }
+
+  function flashWhite() {
+    const el = $('whiteflash');
+    el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+  }
+
+  function nearHuman(x, z, r) {
+    if (!sim) return false;
+    const h = sim.players[0];
+    return h.alive && Math.hypot(h.x - x, h.z - z) <= (r || 14);
+  }
+
+  function handleEvents(events) {
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i];
+      if (e.type === 'start') {
+        toast('Bom mulai memburu! Tepuk Spasi / tombol MASH saat menempel.', '', 2600);
+      } else if (e.type === 'attach') {
+        if (e.isHuman) {
+          sfx.attach(); vibrate([90, 40, 90]);
+          toast('BOM MENEMPEL! Tepuk cepat untuk melepas!', 'warn', 1800);
+        }
+      } else if (e.type === 'detach') {
+        if (e.isHuman) {
+          sfx.detach(); vibrate(40);
+          if (sim.players[0].alive) toast('Lepas! Bom cooldown 1.5 dtk sebelum memburu lagi.', 'good', 1700);
+        }
+      } else if (e.type === 'explode') {
+        const close = e.isHuman || nearHuman(e.x, e.z, 16);
+        spawnExplosion(e.x, e.z, e.isHuman || nearHuman(e.x, e.z, 8));
+        addShake(e.isHuman ? 1.15 : (close ? 0.42 : 0.14), e.isHuman ? 0.55 : 0.32);
+        if (close) sfx.boom(e.isHuman);
+        if (e.isHuman) { flashWhite(); vibrate([140, 60, 200]); }
+      } else if (e.type === 'eliminate') {
+        addFeed(e.rank, e.name, e.isHuman);
+        if (e.isHuman) onHumanEliminated(e);
+      } else if (e.type === 'shrink') {
+        if (shrinkFlash < 0.05) {
+          shrinkFlash = 1;
+          if (!sim.suddenDeath && sim.players[0].alive) sfx.shrink();
+        }
+      } else if (e.type === 'walls') {
+        applyWalls(e.ids);
+        if (sim.players[0].alive) toast('Tembok di tepi arena runtuh mengikuti batas baru!', 'warn', 2000);
+      } else if (e.type === 'sudden_death') {
+        showSuddenBanner(); sfx.sudden(); addShake(0.5, 0.5);
+        toast('SUDDEN DEATH! Fuse jadi 0.9 dtk — arena menyusut cepat!', 'warn', 3200);
+      } else if (e.type === 'end') {
+        onRoundEnded(e);
+      }
+    }
+  }
+
+  function flushEvents() {
+    if (sim && sim.events.length) handleEvents(sim.events.splice(0));
+  }
+
+  function startSpectating() {
+    if (elimAutoTimer) { clearTimeout(elimAutoTimer); elimAutoTimer = null; }
+    $('elim-overlay').classList.add('hidden');
+    if (screen === 'game' && sim && sim.phase === 'playing' && !sim.players[0].alive) $('spectator-bar').classList.remove('hidden');
+  }
+
+  function onHumanEliminated(e) {
+    resetAttachUi();
+    ownGroup.visible = false;
+    $('elim-rank').textContent = '#' + e.rank;
+    $('elim-total').textContent = String(sim.totalPlayers);
+    $('elim-sub').textContent = 'Bertahan ' + fmtElapsed(sim.elapsed) + ' dtk · jadi penonton sampai ronde selesai.';
+    $('elim-overlay').classList.remove('hidden');
+    sfx.lose();
+    if (elimAutoTimer) clearTimeout(elimAutoTimer);
+    if (sim.aliveCount > 1) elimAutoTimer = setTimeout(startSpectating, 5000);
+  }
+
+  function onRoundEnded(e) {
+    resetAttachUi();
+    $('elim-overlay').classList.add('hidden');
+    $('spectator-bar').classList.add('hidden');
+    $('countdown').classList.add('hidden');
+    if (elimAutoTimer) { clearTimeout(elimAutoTimer); elimAutoTimer = null; }
+    if (e.isHumanWinner) addShake(0.3, 0.5);
+    pendingResults = true;
+    resultsAt = performance.now() + 1400;
+  }
+
+  function showResults() {
+    if (!sim) return;
+    pendingResults = false;
+    resultsShown = true;
+    screen = 'results';
+    document.documentElement.setAttribute('data-screen', 'results');
+    resetAttachUi();
+    $('elim-overlay').classList.add('hidden'); $('spectator-bar').classList.add('hidden');
+    $('hud').classList.add('hidden');
+    const human = sim.players[0];
+    const winner = sim.players[sim.winnerId];
+    const humanWon = sim.winnerId === 0;
+    const results = sim.results();
+    const pct = Math.round(sim.halfSize / sim.baseHalf * 100);
+    $('res-eyebrow').textContent = 'HASIL RONDE · ROOM ' + roomCode;
+    $('res-title').textContent = humanWon ? 'KAMU JUARA ARENA!' : 'JUARA ARENA';
+    $('res-sub').textContent = winner.name + ' bertahan dari ' + sim.totalPlayers + ' pemain · ' + fmtElapsed(sim.elapsed) + ' · arena akhir ' + pct + '%';
+
+    for (let r = 1; r <= 3; r++) {
+      const slot = $('pod-' + r);
+      slot.innerHTML = '';
+      const p = results[r - 1];
+      if (!p) { slot.classList.add('hidden'); continue; }
+      slot.classList.remove('hidden');
+      const medal = document.createElement('div'); medal.className = 'pod-medal';
+      medal.textContent = r === 1 ? '\uD83E\uDD47' : (r === 2 ? '\uD83E\uDD48' : '\uD83E\uDD49');
+      const rk = document.createElement('div'); rk.className = 'pod-rank'; rk.textContent = 'PERINGKAT #' + r;
+      const look = lookOf(p.id);
+      const av = document.createElement('div'); av.className = 'pod-av'; av.style.background = look.css;
+      av.textContent = p.name.charAt(0).toUpperCase();
+      const nm = document.createElement('div'); nm.className = 'pod-name'; nm.textContent = p.name;
+      slot.appendChild(medal); slot.appendChild(rk); slot.appendChild(av); slot.appendChild(nm);
+      if (p.isHuman) { const y = document.createElement('span'); y.className = 'pod-you'; y.textContent = 'KAMU'; slot.appendChild(y); }
+      const sub = document.createElement('div'); sub.className = 'pod-sub';
+      sub.textContent = r === 1 ? 'Pemain terakhir bertahan' : ('Tereliminasi ke-' + (sim.totalPlayers - r + 1));
+      slot.appendChild(sub);
+    }
+
+    const stats = $('res-stats'); stats.innerHTML = '';
+    const statItems = [
+      ['Peringkat Kamu', '#' + human.rank],
+      ['Waktu Ronde', fmtElapsed(sim.elapsed)],
+      ['Total Ledakan', String(sim.eliminations)],
+      ['Arena Akhir', pct + '%']
+    ];
+    statItems.forEach(function (it) {
+      const d = document.createElement('div'); d.className = 'stat';
+      const b = document.createElement('b'); b.textContent = it[1];
+      const s = document.createElement('span'); s.textContent = it[0];
+      d.appendChild(b); d.appendChild(s); stats.appendChild(d);
+    });
+
+    const list = $('res-list'); list.innerHTML = '';
+    let meRow = null;
+    results.forEach(function (p) {
+      const row = document.createElement('div'); row.className = 'res-row' + (p.isHuman ? ' me' : '');
+      const r = document.createElement('span'); r.className = 'r' + (p.rank <= 3 ? ' top' : ''); r.textContent = '#' + p.rank;
+      const look = lookOf(p.id);
+      const dot = document.createElement('span');
+      dot.style.cssText = 'width:10px;height:10px;border-radius:3px;flex:none;background:' + look.css;
+      const n = document.createElement('span'); n.className = 'n'; n.textContent = p.name + (p.isHuman ? ' (kamu)' : '');
+      const t = document.createElement('span'); t.className = 't'; t.textContent = p.rank === 1 ? 'pemenang' : 'tereliminasi';
+      row.appendChild(r); row.appendChild(dot); row.appendChild(n); row.appendChild(t);
+      list.appendChild(row);
+      if (p.isHuman) meRow = row;
+    });
+    $('results').classList.remove('hidden');
+    if (meRow) list.scrollTop = Math.max(0, meRow.offsetTop - 60);
+    sfx.win();
+  }
+
+  function buildResultText() {
+    if (!sim) return '';
+    const results = sim.results();
+    const me = sim.players[0];
+    const lines = [];
+    lines.push('\uD83D\uDD78\uFE0F SPIDER BOMB ARENA — ROOM ' + roomCode);
+    lines.push('\uD83C\uDFC6 Juara: ' + results[0].name + ' (' + sim.totalPlayers + ' pemain · ' + fmtElapsed(sim.elapsed) + ')');
+    lines.push(results.slice(0, 3).map(function (p) { return '#' + p.rank + ' ' + p.name; }).join('  |  '));
+    lines.push('Kamu: #' + me.rank + ' dari ' + sim.totalPlayers + ' — ' + me.name);
+    lines.push('Arena akhir ' + Math.round(sim.halfSize / sim.baseHalf * 100) + '% · ' + sim.eliminations + ' ledakan');
+    return lines.join('\n');
+  }
+
+  function shareCode() {
+    const text = 'Ayo main Spider Bomb Arena! Buka game → Gabung Room → masukkan kode: ' + roomCode;
+    if (navigator.share) {
+      navigator.share({ title: 'Spider Bomb Arena', text: text }).catch(function (err) {
+        if (err && err.name === 'AbortError') return;
+        copyText(text, 'Undangan disalin — kirim ke temanmu!');
+      });
+    } else copyText(text, 'Undangan disalin — kirim ke temanmu!');
+  }
+
+  // ---------- lobby ----------
+  function stopLobbyFill() {
+    if (lobbyTimer) { clearInterval(lobbyTimer); lobbyTimer = null; }
+  }
+
+  function makeSeat(name, css, badge) {
+    const isHost = badge === 'HOST';
+    const seat = document.createElement('div');
+    seat.className = 'seat' + (isHost ? ' host' : '');
+    const av = document.createElement('span'); av.className = 'av'; av.style.background = css;
+    av.textContent = name.charAt(0).toUpperCase();
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = name;
+    const tag = document.createElement('span'); tag.className = badge === 'BOT' ? 'bot' : 'tag';
+    tag.textContent = badge;
+    seat.appendChild(av); seat.appendChild(nm); seat.appendChild(tag);
+    return seat;
+  }
+
+  function openLobby(code, joinMode) {
+    stopLobbyFill();
+    if (suddenBannerTimer) { clearTimeout(suddenBannerTimer); suddenBannerTimer = null; }
+    roomCode = code;
+    screen = 'lobby';
+    document.documentElement.setAttribute('data-screen', 'lobby');
+    $('menu').classList.add('hidden');
+    $('results').classList.add('hidden');
+    $('hud').classList.add('hidden');
+    $('elim-overlay').classList.add('hidden');
+    $('lobby').classList.remove('hidden');
+    $('lobby-code').textContent = roomCode;
+    const list = $('lobby-list'); list.innerHTML = '';
+    lobbyReady = false;
+    $('btn-start').disabled = true;
+    $('btn-start').textContent = 'Server Online Belum Tersedia';
+    $('lobby-n').textContent = '1';
+    $('lobby-status').textContent = joinMode
+      ? 'Kode undangan terbaca di perangkat ini. Pemain lain perlu server online agar bisa masuk ke room yang sama.'
+      : 'Room undangan dibuat di perangkat ini. Server online diperlukan agar teman dapat bergabung.';
+    list.appendChild(makeSeat(playerName, lookOf(0).css, joinMode ? 'KAMU' : 'HOST'));
+    for (let i = 0; i < 9; i++) {
+      const empty = document.createElement('div');
+      empty.className = 'seat empty';
+      empty.textContent = 'Menunggu pemain undangan';
+      list.appendChild(empty);
+    }
+  }
+
+  function resetBombTimerTexts() {
+    for (let b = 0; b < bombs.length; b++) {
+      bombs[b].prevState = ''; bombs[b].scaleVis = 1; bombs[b].timerStr = '5.0';
+      bombs[b].u.timer.draw('5.0');
+    }
+  }
+
+  function enterMenu() {
+    stopLobbyFill();
+    if (suddenBannerTimer) { clearTimeout(suddenBannerTimer); suddenBannerTimer = null; }
+    if (elimAutoTimer) { clearTimeout(elimAutoTimer); elimAutoTimer = null; }
+    screen = 'menu';
+    sim = null; pendingResults = false; resultsShown = false; debugAttachDone = false; attachUiOn = false;
+    document.documentElement.setAttribute('data-screen', 'menu');
+    $('hud').classList.add('hidden');
+    $('lobby').classList.add('hidden');
+    $('results').classList.add('hidden');
+    $('menu').classList.remove('hidden');
+    $('elim-overlay').classList.add('hidden');
+    $('spectator-bar').classList.add('hidden');
+    $('attach-panel').classList.add('hidden');
+    $('countdown').classList.add('hidden');
+    $('sudden-banner').classList.add('hidden');
+    $('alarm').classList.remove('on');
+    $('alarm').classList.remove('crit');
+    $('feed').innerHTML = '';
+    $('toast-wrap').innerHTML = '';
+    $('timer-pill').classList.remove('sudden');
+    $('phase-badge').classList.add('hidden');
+    $('whiteflash').classList.remove('go');
+    ownGroup.visible = false;
+    visHalf = 30; shrinkFlash = 0;
+    applyWalls(FRAGS.map(function (_, i) { return i; }));
+    resetBombTimerTexts();
+  }
+
+  // ---------- mulai / ulangi ronde ----------
+  function startGame(seedOverride) {
+    stopLobbyFill();
+    sfx.unlock();
+    try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
+    if (suddenBannerTimer) { clearTimeout(suddenBannerTimer); suddenBannerTimer = null; }
+    if (elimAutoTimer) { clearTimeout(elimAutoTimer); elimAutoTimer = null; }
+    screen = 'game';
+    document.documentElement.setAttribute('data-screen', 'game');
+    $('menu').classList.add('hidden'); $('lobby').classList.add('hidden'); $('results').classList.add('hidden');
+    $('hud').classList.remove('hidden');
+    $('feed').innerHTML = ''; $('toast-wrap').innerHTML = '';
+    $('elim-overlay').classList.add('hidden'); $('spectator-bar').classList.add('hidden');
+    $('sudden-banner').classList.add('hidden'); $('countdown').classList.add('hidden');
+    resetAttachUi();
+    hudCache = {}; cdLast = ''; attachUiOn = false; pendingResults = false; resultsShown = false;
+    debugAttachDone = false;
+    // ?seed=123 di URL membuat ronde deterministik walau dimulai lewat tombol lobby (tes/debug)
+    const urlSeed = parseInt(params.get('seed'), 10);
+    const seed = (seedOverride != null) ? (seedOverride >>> 0)
+      : (isFinite(urlSeed) ? (urlSeed >>> 0)
+        : ((GL.hashString(roomCode + '|' + Date.now()) ^ ((Math.random() * 0xffffffff) >>> 0)) >>> 0));
+    sim = GL.createSim({ seed: seed, rosterSeed: GL.hashString(roomCode), playerName: playerName, botCount: gameBotCount });
+    if (params.has('countdown')) {
+      const cd = parseFloat(params.get('countdown'));
+      if (isFinite(cd) && cd >= 0.05) sim.countdown = cd;
+    }
+    shrinkFlash = 0; visHalf = sim.baseHalf; acc = 0;
+    applyWalls(sim.wallIds.slice());
+    for (let b = 0; b < bombs.length; b++) { bombs[b].prevState = ''; bombs[b].scaleVis = 1; bombs[b].timerStr = ''; }
+    $('timer-pill').classList.remove('sudden');
+    $('phase-badge').classList.add('hidden');
+    $('whiteflash').classList.remove('go');
+    $('hud-code').textContent = roomCode;
+    setText('alive-total', String(sim.totalPlayers));
+    keysReset();
+    if (debugMode === 'attach') debugAttachAt = 0.8;
+    // debug/tes: majukan simulasi N detik sebelum frame pertama (tidak dipakai saat main normal)
+    const warpSec = parseFloat(params.get('warp'));
+    if (isFinite(warpSec) && warpSec > 0) {
+      const totalSteps = Math.min(60 * 420, Math.round(warpSec * 60));
+      for (let i = 0; i < totalSteps; i++) {
+        if (sim.phase === 'playing') { debugAttachTick(); sim.setInput(0, 0); }
+        sim.step(STEP);
+        flushEvents();
+        if (sim.phase === 'ended') break;
+      }
+      if (sim.phase === 'ended') { pendingResults = false; showResults(); return; }
+      updateCountdownUI();
+      updateGameHud();
+      return;
+    }
+    updateGameHud();
+    updateCountdownUI();
+    sfx.click();
+  }
+
+  // ============================================================
+  // INPUT
+  // ============================================================
+  const keys = {};
+  const input = { x: 0, z: 0 };
+  const S = Math.SQRT1_2;
+  const joyEl = $('joystick'), joyKnob = $('joy-knob'), mashBtn = $('mash-btn');
+  let joyActive = false, joyPointer = null, joyCx = 0, joyCy = 0;
+  const joyVec = { x: 0, y: 0 };
+
+  function keysReset() {
+    for (const k in keys) keys[k] = false;
+    joyActive = false; joyPointer = null; joyVec.x = 0; joyVec.y = 0;
+    joyKnob.style.transform = 'translate(0px, 0px)';
+  }
+
+  function doMash() {
+    if (screen !== 'game' || !sim || sim.phase !== 'playing') return;
+    const human = sim.players[0];
+    if (!human.alive) return;
+    const ok = sim.mash();
+    if (!ok) return;
+    flushEvents();
+    updateAttachUI();
+    sfx.unlock();
+    if (human.attachedBombId >= 0) sfx.tap(human.mash);
+  }
+
+  window.addEventListener('keydown', function (e) {
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (screen === 'game') {
+      if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) doMash(); return; }
+      if (e.code.indexOf('Arrow') === 0) e.preventDefault();
+      keys[e.code] = true;
+    }
+  });
+  window.addEventListener('keyup', function (e) { keys[e.code] = false; });
+  window.addEventListener('blur', keysReset);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { keysReset(); acc = 0; lastTs = 0; }
+  });
+
+  // WASD / panah screen-relative terhadap kamera isometrik:
+  // W = (-S,-S), S = (S,S), D = (S,-S), A = (-S,S) di bidang (x,z)
+  function readInput() {
+    let ix = 0, iz = 0;
+    if (keys['KeyW'] || keys['ArrowUp']) { ix -= S; iz -= S; }
+    if (keys['KeyS'] || keys['ArrowDown']) { ix += S; iz += S; }
+    if (keys['KeyD'] || keys['ArrowRight']) { ix += S; iz -= S; }
+    if (keys['KeyA'] || keys['ArrowLeft']) { ix -= S; iz += S; }
+    if (joyActive) {
+      const jx = joyVec.x, jy = joyVec.y;
+      ix += (jx - jy) * S; iz += (-jx - jy) * S;
+    }
+    const len = Math.hypot(ix, iz);
+    if (len > 1) { ix /= len; iz /= len; }
+    input.x = ix; input.z = iz;
+  }
+
+  function updateJoy(e) {
+    const maxR = 46;
+    let dx = e.clientX - joyCx, dy = e.clientY - joyCy;
+    const len = Math.hypot(dx, dy);
+    if (len > maxR) { dx *= maxR / len; dy *= maxR / len; }
+    joyKnob.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)';
+    joyVec.x = dx / maxR; joyVec.y = -dy / maxR;
+  }
+  joyEl.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    if (joyPointer !== null) return;
+    joyPointer = e.pointerId;
+    try { joyEl.setPointerCapture(e.pointerId); } catch (err) {}
+    const r = joyEl.getBoundingClientRect();
+    joyCx = r.left + r.width / 2; joyCy = r.top + r.height / 2;
+    joyActive = true; updateJoy(e); sfx.unlock();
+  });
+  joyEl.addEventListener('pointermove', function (e) { if (e.pointerId === joyPointer) { e.preventDefault(); updateJoy(e); } });
+  function endJoy(e) {
+    if (e.pointerId !== joyPointer) return;
+    joyPointer = null; joyActive = false; joyVec.x = 0; joyVec.y = 0;
+    joyKnob.style.transform = 'translate(0px, 0px)';
+  }
+  joyEl.addEventListener('pointerup', endJoy);
+  joyEl.addEventListener('pointercancel', endJoy);
+  joyEl.addEventListener('lostpointercapture', endJoy);
+
+  mashBtn.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    if (screen === 'game') { sfx.unlock(); doMash(); vibrate(14); }
+  });
+  renderer.domElement.addEventListener('pointerdown', function (e) {
+    if (screen === 'game' && e.pointerType === 'mouse') { sfx.unlock(); doMash(); }
+  });
+
+  // ============================================================
+  // BINDING UI
+  // ============================================================
+  function bindUi() {
+    const inpName = $('inp-name'), inpCode = $('inp-code');
+    let saved = '';
+    try { saved = localStorage.getItem('sba_name') || ''; } catch (e) {}
+    if (params.get('name')) inpName.value = params.get('name');
+    else if (saved) inpName.value = saved;
+    inpName.addEventListener('input', function () {
+      try { localStorage.setItem('sba_name', inpName.value.trim().slice(0, 14)); } catch (e) {}
+    });
+    inpCode.addEventListener('input', function () {
+      inpCode.value = inpCode.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    });
+
+    function getName() {
+      const raw = inpName.value.trim();
+      if (!raw) {
+        inpName.classList.remove('shake'); void inpName.offsetWidth; inpName.classList.add('shake');
+        toast('Isi nickname dulu ya!', 'warn', 1800); inpName.focus(); return null;
+      }
+      const nm = GL.sanitizeName(raw);
+      inpName.value = nm;
+      try { localStorage.setItem('sba_name', nm); } catch (e) {}
+      return nm;
+    }
+    function createRoom() {
+      sfx.unlock(); sfx.click();
+      const nm = getName(); if (!nm) return;
+      playerName = nm;
+      openLobby(GL.randomRoomCode((Date.now() ^ ((Math.random() * 0xffffffff) >>> 0)) >>> 0), false);
+    }
+    function startSolo() {
+      sfx.unlock(); sfx.click();
+      const nm = getName(); if (!nm) return;
+      playerName = nm;
+      const selected = parseInt($('bot-count').value, 10);
+      gameBotCount = isFinite(selected) ? clamp(selected, 1, 49) : 9;
+      roomCode = 'SOLO' + String(gameBotCount).padStart(2, '0');
+      startGame();
+    }
+    function joinRoom() {
+      sfx.unlock(); sfx.click();
+      const nm = getName(); if (!nm) return;
+      const code = inpCode.value.trim().toUpperCase();
+      if (!/^[A-Z0-9]{6}$/.test(code)) {
+        inpCode.classList.remove('shake'); void inpCode.offsetWidth; inpCode.classList.add('shake');
+        toast('Kode room harus 6 karakter (huruf/angka).', 'warn', 2000); inpCode.focus(); return;
+      }
+      playerName = nm;
+      openLobby(code, true);
+    }
+    $('btn-create').addEventListener('click', startSolo);
+    $('btn-invite').addEventListener('click', createRoom);
+    $('btn-join').addEventListener('click', joinRoom);
+    inpName.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); startSolo(); } });
+    inpCode.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); joinRoom(); } });
+
+    $('btn-copy-code').addEventListener('click', function () { sfx.click(); copyText(roomCode, 'Kode room disalin: ' + roomCode); });
+    $('btn-share-code').addEventListener('click', function () { sfx.click(); shareCode(); });
+    $('btn-leave-lobby').addEventListener('click', function () { sfx.click(); enterMenu(); });
+    $('btn-start').addEventListener('click', function () {
+      if (!lobbyReady || screen !== 'lobby') return;
+      sfx.click(); startGame();
+    });
+    $('btn-spec-watch').addEventListener('click', function () { sfx.click(); startSpectating(); });
+    $('btn-again').addEventListener('click', function () { if (screen === 'results') { sfx.click(); startGame(); } });
+    $('btn-share-result').addEventListener('click', function () { sfx.click(); copyText(buildResultText(), 'Hasil ronde disalin!'); });
+    $('btn-menu').addEventListener('click', function () { sfx.click(); enterMenu(); });
+    $('btn-sound').addEventListener('click', function () {
+      const m = sfx.toggle();
+      $('btn-sound').innerHTML = m ? '&#128263;' : '&#128266;';
+      $('btn-sound').title = m ? 'Suara mati' : 'Suara nyala';
+    });
+    $('btn-quit').addEventListener('click', function () { sfx.click(); enterMenu(); });
+  }
+
+  // ============================================================
+  // LOOP UTAMA + DEBUG
+  // ============================================================
+  let acc = 0, lastTs = 0;
+  let lowLastRender = 0;
+  let debugAttachAt = 2.2;
+
+  function debugAttachTick() {
+    if (debugMode !== 'attach' || debugAttachDone || !sim || sim.phase !== 'playing') return;
+    if (sim.elapsed < debugAttachAt) return;
+    debugAttachDone = true;
+    const human = sim.players[0];
+    if (!human.alive || human.attachedBombId >= 0) return;
+    const b = sim.bombs[0];
+    if (b.state === 'attached' && b.targetId !== 0) {
+      const old = sim.players[b.targetId];
+      if (old) { old.attachedBombId = -1; old.mash = 0; }
+    }
+    b.state = 'hunt'; b.targetId = 0; b.nextThink = sim.time + 30; b.field = null; b.fieldTarget = -1;
+    b.x = human.x + 1.4; b.z = human.z + 0.4; b.yaw = 0;
+  }
+
+  function frame(ts) {
+    requestAnimationFrame(frame);
+    const now = ts / 1000;
+    let dt = lastTs ? now - lastTs : 0.016;
+    lastTs = now;
+    if (!(dt > 0)) dt = 0.016;
+    if (dt > 0.1) dt = 0.1;
+    const t = now;
+
+    if (screen === 'game' && sim) {
+      readInput();
+      if (sim.phase !== 'ended' && !manualClock && !document.hidden) {
+        acc += dt * fastFactor;
+        const maxSteps = 6 * Math.max(1, Math.ceil(fastFactor));
+        let steps = 0;
+        while (acc >= STEP && steps < maxSteps) {
+          if (sim.phase === 'playing') { debugAttachTick(); sim.setInput(input.x, input.z); }
+          sim.step(STEP);
+          flushEvents();
+          acc -= STEP; steps++;
+          if (sim.phase === 'ended') { acc = 0; break; }
+        }
+        if (steps >= maxSteps && acc > STEP * 4) acc = 0;
+      }
+      updateCountdownUI();
+      if (!pendingResults) updateGameHud();
+      if (pendingResults && ts >= resultsAt) showResults();
+    }
+
+    if (testNoRender || document.hidden) return;
+    // Batasi render pada perangkat ringan; simulasi dan input tetap memakai timestep 60 Hz.
+    if (lowGfx) {
+      if (ts - lowLastRender < 32) return;
+      lowLastRender = ts;
+    }
+
+    const activeSim = (screen === 'game' || screen === 'results') ? sim : null;
+    syncAvatars(dt, t, activeSim);
+    syncBombs(dt, t, activeSim);
+    syncBoundary(dt, t, activeSim);
+    syncHighlight(t, activeSim);
+    updateFx(dt);
+    renderFrame(dt, t);
+  }
+
+  function init() {
+    bindUi();
+    enterMenu();
+    const sp = parseFloat(params.get('speed'));
+    if (isFinite(sp) && sp > 1) fastFactor = Math.min(240, sp);
+    debugMode = params.get('debug') || '';
+    if (params.get('autostart') === '1') {
+      playerName = GL.sanitizeName(params.get('name') || $('inp-name').value || 'Raka');
+      $('inp-name').value = $('inp-name').value || playerName;
+      const codeParam = (params.get('code') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      roomCode = codeParam.length === 6 ? codeParam : GL.randomRoomCode((Date.now() ^ 0x51ed270b) >>> 0);
+      const seedN = parseInt(params.get('seed'), 10);
+      startGame(isFinite(seedN) ? seedN : undefined);
+    }
+    requestAnimationFrame(frame);
+
+    window.__arena = {
+      get screen() { return screen; },
+      get sim() { return sim; },
+      get roomCode() { return roomCode; },
+      get playerName() { return playerName; },
+      get touch() { return document.documentElement.classList.contains('touch'); },
+      start: function (opts) {
+        opts = opts || {};
+        playerName = GL.sanitizeName(opts.name || playerName || 'Raka');
+        roomCode = (opts.code || roomCode || GL.randomRoomCode(Date.now())).toUpperCase();
+        if (opts.debug) debugMode = opts.debug;
+        startGame(opts.seed);
+        return sim;
+      },
+      menu: enterMenu,
+      mash: doMash,
+      attachNow: function () { debugMode = 'attach'; debugAttachAt = -1; debugAttachDone = false; debugAttachTick(); },
+      step: function (n) {
+        if (!sim) return;
+        readInput();
+        for (let i = 0; i < (n || 1); i++) {
+          if (sim.phase === 'playing') { debugAttachTick(); sim.setInput(input.x, input.z); }
+          sim.step(STEP);
+          flushEvents();
+          if (sim.phase === 'ended') break;
+        }
+        updateGameHud();
+        updateCountdownUI();
+      }
+    };
+  }
+
+  init();
+})();

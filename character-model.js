@@ -1,0 +1,258 @@
+/* Spider Bomb Arena — procedural low-poly Roblox-like character model (Three.js r128).
+   Shared by prototype/characters.html (asset render), prototype/map.html (map render)
+   and prototype/index.html (playable game).
+
+   Usage:
+     const avatar = CharacterModel.create({
+       gender: 'male' | 'female',
+       shirt: 0x4fc3f7, pants: 0x2b3145, skin: 0xffd7ae, hair: 0x2b2118,
+       shoes: 0xf1f5f9, accent: 0xffd166, detail: 'full' | 'map' | 'lite'
+     });
+   detail: 'full' = semua detail (asset render), 'map' = tanpa detail kecil,
+           'lite' = paling ringan untuk 50 pemain aktif (tanpa wajah/detail kecil).
+*/
+(function (global) {
+  'use strict';
+
+  const geoCache = new Map();
+  const matCache = new Map();
+
+  function boxGeo(w, h, d) {
+    const key = w + '|' + h + '|' + d;
+    let g = geoCache.get(key);
+    if (!g) {
+      g = new THREE.BoxGeometry(w, h, d);
+      geoCache.set(key, g);
+    }
+    return g;
+  }
+
+  function material(color, roughness, metalness) {
+    const key = color + '|' + roughness + '|' + metalness;
+    let m = matCache.get(key);
+    if (!m) {
+      m = new THREE.MeshStandardMaterial({
+        color: color,
+        roughness: roughness == null ? 0.62 : roughness,
+        metalness: metalness == null ? 0 : metalness
+      });
+      matCache.set(key, m);
+    }
+    return m;
+  }
+
+  function shade(color, factor) {
+    const r = Math.min(255, Math.round(((color >> 16) & 255) * factor));
+    const g = Math.min(255, Math.round(((color >> 8) & 255) * factor));
+    const b = Math.min(255, Math.round((color & 255) * factor));
+    return (r << 16) | (g << 8) | b;
+  }
+
+  function addBox(parent, w, h, d, mat, x, y, z, rot, opts) {
+    opts = opts || {};
+    const m = new THREE.Mesh(boxGeo(w, h, d), mat);
+    m.position.set(x, y, z);
+    if (rot) m.rotation.set(rot.x || 0, rot.y || 0, rot.z || 0);
+    m.castShadow = opts.shadow !== false;
+    m.receiveShadow = opts.shadow !== false;
+    parent.add(m);
+    return m;
+  }
+
+  function create(options) {
+    options = options || {};
+    const THREE = global.THREE;
+    const isFemale = options.gender === 'female';
+    const detail = options.detail || 'full';
+    const full = detail === 'full';
+    const lite = detail === 'lite';
+
+    const shirt = options.shirt != null ? options.shirt : (isFemale ? 0xf472b6 : 0x4fc3f7);
+    const skin = options.skin != null ? options.skin : 0xffd7ae;
+    const hair = options.hair != null ? options.hair : 0x2b2118;
+    const pants = options.pants != null ? options.pants : 0x2b3145;
+    const shoes = options.shoes != null ? options.shoes : 0xf1f5f9;
+    const accent = options.accent != null ? options.accent : 0xffd166;
+
+    const matShirt = material(shirt, 0.62, 0.02);
+    const matShirtDark = material(shade(shirt, 0.74), 0.68, 0.02);
+    const matInner = material(isFemale ? 0xf1f5f9 : shade(shirt, 0.7), 0.66, 0.02);
+    const matPants = material(pants, 0.72, 0.02);
+    const matSkin = material(skin, 0.65, 0);
+    const matHair = material(hair, 0.82, 0);
+    const matShoe = material(shoes, 0.55, 0.02);
+    const matAccent = material(accent, 0.5, 0.06);
+    const matDark = material(0x1b1e27, 0.6, 0.06);
+    const matEyeWhite = material(0xf8fafc, 0.35, 0);
+    const matPupil = material(0x101218, 0.35, 0);
+    const matMouth = material(0x7a4034, 0.6, 0);
+    const matGlint = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+    // ---------------- proportions ----------------
+    const torsoW = isFemale ? 1.28 : 1.5;
+    const torsoH = 1.5;
+    const torsoD = isFemale ? 0.76 : 0.8;
+    const hipY = 1.31;
+    const torsoCenter = hipY + torsoH / 2;     // 2.06
+    const torsoTop = hipY + torsoH;            // 2.81
+
+    const armW = isFemale ? 0.34 : 0.4;
+    const armD = isFemale ? 0.48 : 0.52;
+    const armLen = 1.12;
+    const shoulderY = torsoTop - 0.16;
+    const shoulderX = torsoW / 2 + armW / 2 + 0.02;
+
+    const legW = isFemale ? 0.44 : 0.48;
+    const legD = isFemale ? 0.58 : 0.6;
+    const hipX = isFemale ? 0.3 : 0.34;
+    const legLen = 1.05;
+
+    // ---------------- root / rig ----------------
+    const g = new THREE.Group();
+    const rig = new THREE.Group();
+    g.add(rig);
+
+    // ---------------- torso / outfit ----------------
+    addBox(rig, torsoW, torsoH, torsoD, matShirt, 0, torsoCenter, 0);
+
+    // belt + buckle
+    addBox(rig, torsoW + 0.03, 0.14, torsoD + 0.03, matDark, 0, hipY + 0.1, 0);
+    if (!lite) {
+      addBox(rig, 0.17, 0.1, 0.03, matAccent, 0, hipY + 0.1, torsoD / 2 + 0.03, null, { shadow: false });
+    }
+
+    if (isFemale) {
+      // open-jacket look: inner shirt panel + collar + lapel trims
+      addBox(rig, torsoW * 0.44, torsoH * 0.66, 0.03, matInner, 0, torsoCenter + 0.02, torsoD / 2 + 0.012);
+      addBox(rig, torsoW * 0.5, 0.18, 0.06, matShirt, 0, torsoTop - 0.1, torsoD / 2 - 0.04);
+      if (full) {
+        addBox(rig, 0.075, torsoH * 0.72, 0.032, matShirtDark, -torsoW * 0.27, torsoCenter + 0.04, torsoD / 2 + 0.02, null, { shadow: false });
+        addBox(rig, 0.075, torsoH * 0.72, 0.032, matShirtDark, torsoW * 0.27, torsoCenter + 0.04, torsoD / 2 + 0.02, null, { shadow: false });
+      }
+    } else {
+      // hoodie: zipper + hood + chest patch
+      if (!lite) {
+        addBox(rig, 0.055, torsoH * 0.84, 0.03, matDark, 0, torsoCenter - 0.02, torsoD / 2 + 0.014, null, { shadow: false });
+      }
+      addBox(rig, torsoW * 0.64, 0.26, 0.3, matShirtDark, 0, torsoTop - 0.16, -torsoD / 2 + 0.02);
+      if (full) {
+        addBox(rig, 0.2, 0.2, 0.03, matAccent, -torsoW * 0.27, torsoCenter + 0.28, torsoD / 2 + 0.022, null, { shadow: false });
+      }
+    }
+
+    // ---------------- neck / head ----------------
+    addBox(rig, 0.38, 0.18, 0.38, matSkin, 0, torsoTop + 0.06, 0);
+
+    const head = new THREE.Group();
+    head.position.set(0, 3.44, 0);
+    rig.add(head);
+
+    addBox(head, 1.0, 1.0, 1.0, matSkin, 0, 0, 0);
+
+    // face (tidak dibuat pada mode 'lite')
+    if (!lite) {
+      [-1, 1].forEach(function (s) {
+        addBox(head, 0.19, 0.22, 0.025, matEyeWhite, s * 0.22, 0.08, 0.506, null, { shadow: false });
+        addBox(head, 0.10, 0.15, 0.03, matPupil, s * 0.22, 0.075, 0.522, null, { shadow: false });
+        if (full) {
+          addBox(head, 0.035, 0.035, 0.012, matGlint, s * 0.22 - 0.035, 0.13, 0.54, null, { shadow: false });
+        }
+        addBox(
+          head,
+          isFemale ? 0.20 : 0.24,
+          0.045,
+          0.025,
+          matHair,
+          s * 0.22,
+          0.27,
+          0.512,
+          { z: isFemale ? s * 0.12 : s * 0.06 },
+          { shadow: false }
+        );
+        if (isFemale && full) {
+          addBox(head, 0.06, 0.03, 0.02, matPupil, s * 0.31, 0.115, 0.525, { z: s * 0.45 }, { shadow: false });
+        }
+      });
+
+      // smile (3 little bars)
+      addBox(head, 0.16, 0.035, 0.02, matMouth, 0, -0.2, 0.512, null, { shadow: false });
+      addBox(head, 0.07, 0.035, 0.02, matMouth, -0.105, -0.18, 0.512, { z: 0.4 }, { shadow: false });
+      addBox(head, 0.07, 0.035, 0.02, matMouth, 0.105, -0.18, 0.512, { z: -0.4 }, { shadow: false });
+    }
+
+    // ---------------- hair ----------------
+    let ponytail = null;
+    if (isFemale) {
+      addBox(head, 1.08, 0.3, 1.08, matHair, 0, 0.51, -0.02);
+      addBox(head, 1.05, 0.16, 0.26, matHair, 0, 0.4, 0.42);
+      addBox(head, 0.15, 0.72, 0.34, matHair, -0.545, 0.1, 0.1);
+      addBox(head, 0.15, 0.72, 0.34, matHair, 0.545, 0.1, 0.1);
+      addBox(head, 0.17, 0.5, 0.2, matHair, -0.46, 0.16, 0.4, { z: 0.06 });
+      addBox(head, 0.17, 0.5, 0.2, matHair, 0.46, 0.16, 0.4, { z: -0.06 });
+      addBox(head, 1.02, 0.82, 0.3, matHair, 0, -0.06, -0.48);
+
+      ponytail = new THREE.Group();
+      ponytail.position.set(0, 0.3, -0.58);
+      head.add(ponytail);
+      addBox(ponytail, 0.46, 0.12, 0.12, matAccent, 0, 0.02, -0.05, null, { shadow: false });
+      addBox(ponytail, 0.42, 0.32, 0.34, matHair, 0, -0.14, -0.12);
+      addBox(ponytail, 0.34, 0.5, 0.3, matHair, 0, -0.48, -0.22, { x: 0.22 });
+      addBox(ponytail, 0.24, 0.42, 0.24, matHair, 0, -0.88, -0.3, { x: 0.12 });
+    } else {
+      addBox(head, 1.08, 0.28, 1.08, matHair, 0, 0.52, -0.01);
+      addBox(head, 1.04, 0.18, 0.24, matHair, 0, 0.38, 0.43);
+      addBox(head, 0.32, 0.28, 0.3, matHair, -0.24, 0.68, 0.08, { z: 0.32, x: -0.05 });
+      addBox(head, 0.28, 0.24, 0.28, matHair, 0.12, 0.72, 0.02, { z: -0.18 });
+      addBox(head, 0.22, 0.2, 0.24, matHair, 0.36, 0.62, 0.18, { z: -0.4 });
+      addBox(head, 0.09, 0.3, 0.3, matHair, -0.545, 0.2, 0.1);
+      addBox(head, 0.09, 0.3, 0.3, matHair, 0.545, 0.2, 0.1);
+    }
+
+    // ---------------- arms ----------------
+    let armL = null, armR = null;
+    [-1, 1].forEach(function (s) {
+      const arm = new THREE.Group();
+      arm.position.set(s * shoulderX, shoulderY, 0);
+      rig.add(arm);
+
+      addBox(arm, armW, armLen, armD, matShirt, 0, -armLen / 2, 0);
+      if (full) {
+        addBox(arm, armW + 0.02, 0.1, armD + 0.02, matShirtDark, 0, -armLen + 0.03, 0, null, { shadow: false });
+      }
+      addBox(arm, armW * 0.9, 0.28, armD * 0.92, matSkin, 0, -armLen - 0.12, 0);
+
+      arm.rotation.z = s * 0.05;
+      if (s < 0) armL = arm; else armR = arm;
+    });
+
+    // ---------------- legs / shoes ----------------
+    let legL = null, legR = null;
+    [-1, 1].forEach(function (s) {
+      const leg = new THREE.Group();
+      leg.position.set(s * hipX, hipY, 0);
+      rig.add(leg);
+
+      addBox(leg, legW, legLen, legD, matPants, 0, -legLen / 2, 0);
+      addBox(leg, legW + 0.06, 0.26, legD + 0.28, matShoe, 0, -hipY + 0.13, 0.13);
+      if (full) {
+        addBox(leg, legW + 0.08, 0.06, legD + 0.3, matAccent, 0, -hipY + 0.03, 0.13, null, { shadow: false });
+      }
+
+      if (s < 0) legL = leg; else legR = leg;
+    });
+
+    g.userData = {
+      rig: rig,
+      head: head,
+      armL: armL,
+      armR: armR,
+      legL: legL,
+      legR: legR,
+      ponytail: ponytail,
+      gender: isFemale ? 'female' : 'male'
+    };
+    return g;
+  }
+
+  global.CharacterModel = { create: create };
+})(window);
