@@ -398,6 +398,8 @@
   @keyframes mashPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.07); } }
   html.touch #attach-panel { bottom: 168px; }
   html.touch #controls-hint { display: none; }
+  .touch-map-hint { display: none; position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 5px 9px; border: 1px solid rgba(148,163,184,.18); border-radius: 999px; background: rgba(9,13,22,.58); color: #b8c6d8; font-size: 10px; font-weight: 700; white-space: nowrap; }
+  html.touch .touch-map-hint { display: block; }
 
   /* toasts */
   #toast-wrap { position: fixed; top: 86px; left: 50%; transform: translateX(-50%); z-index: 40; display: flex; flex-direction: column; align-items: center; gap: 7px; pointer-events: none; }
@@ -499,7 +501,7 @@
   <div id="controls-hint" class="desktop-only">
       <span><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> / panah &nbsp;·&nbsp; bergerak</span>
       <span><kbd>Spasi</kbd> / klik &nbsp;·&nbsp; tepuk saat bom menempel</span>
-      <span>Drag map &nbsp;·&nbsp; roda / pinch zoom</span>
+      <span>Drag vertikal: geser map · geser kiri/kanan: putar · roda / pinch: zoom</span>
   </div>
 
   <div id="attach-panel" class="hidden">
@@ -535,6 +537,7 @@
   <div id="touch-controls">
     <div id="joystick"><div id="joy-base"><div id="joy-knob"></div></div></div>
     <button id="mash-btn">MASH<small>tekan cepat!</small></button>
+    <div class="touch-map-hint">Geser kiri/kanan untuk memutar map</div>
   </div>
 </div>
 

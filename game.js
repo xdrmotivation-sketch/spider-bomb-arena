@@ -2112,6 +2112,13 @@
     cameraPan.y = clamp(cameraPan.y, -24, 24);
     cameraPan.z = clamp(cameraPan.z, -48, 48);
   }
+  function changeCameraRotation(delta, persist) {
+    cameraRotation = (cameraRotation + delta) % (Math.PI * 2);
+    if (cameraRotation < 0) cameraRotation += Math.PI * 2;
+    if (persist) {
+      try { localStorage.setItem('sba_map_rotation', String(cameraRotation)); } catch (e) {}
+    }
+  }
   const cameraPointers = new Map();
   let cameraDrag = null;
   let cameraPinchDistance = 0;
@@ -2125,11 +2132,12 @@
     cameraPointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
     try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
     if (cameraPointers.size === 1) {
-      cameraDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+      cameraDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, mode: '' };
       cameraPinchDistance = 0;
     } else if (cameraPointers.size >= 2) {
       const ps = Array.from(cameraPointers.values());
       cameraPinchDistance = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
+      if (cameraDrag && cameraDrag.mode === 'rotate') changeCameraRotation(0, true);
       cameraDrag = null;
     }
   });
@@ -2147,11 +2155,20 @@
     }
     if (!cameraDrag || cameraDrag.id !== e.pointerId) return;
     const dx = e.clientX - previousX, dy = e.clientY - previousY;
-    if (Math.hypot(e.clientX - cameraDrag.x, e.clientY - cameraDrag.y) > 5) cameraDrag.moved = true;
-    if (cameraDrag.moved) { panCamera(dx, dy); e.preventDefault(); }
+    const totalX = e.clientX - cameraDrag.x, totalY = e.clientY - cameraDrag.y;
+    if (Math.hypot(totalX, totalY) > 5) cameraDrag.moved = true;
+    if (cameraDrag.moved) {
+      if (!cameraDrag.mode) {
+        cameraDrag.mode = e.pointerType !== 'mouse' && Math.abs(totalX) > Math.abs(totalY) * 1.1 ? 'rotate' : 'pan';
+      }
+      if (cameraDrag.mode === 'rotate') changeCameraRotation(-dx * 0.0075, false);
+      else panCamera(dx, dy);
+      e.preventDefault();
+    }
   });
   function endCameraPointer(e) {
     const wasClick = cameraDrag && cameraDrag.id === e.pointerId && !cameraDrag.moved && e.pointerType === 'mouse';
+    if (cameraDrag && cameraDrag.id === e.pointerId && cameraDrag.mode === 'rotate') changeCameraRotation(0, true);
     cameraPointers.delete(e.pointerId);
     if (cameraPointers.size < 2) cameraPinchDistance = 0;
     cameraDrag = null;
@@ -2387,9 +2404,7 @@
     });
     $('btn-quit').addEventListener('click', function () { sfx.click(); enterMenu(); });
     function rotateMap(direction) {
-      cameraRotation = (cameraRotation + direction * Math.PI * 2 / 3) % (Math.PI * 2);
-      if (cameraRotation < 0) cameraRotation += Math.PI * 2;
-      try { localStorage.setItem('sba_map_rotation', String(cameraRotation)); } catch (e) {}
+      changeCameraRotation(direction * Math.PI * 2 / 3, true);
       sfx.click();
     }
     $('btn-rotate-left').addEventListener('click', function () { rotateMap(-1); });
