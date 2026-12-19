@@ -17,8 +17,8 @@
   'use strict';
 
   const CFG = {
-    ARENA: 60,
-    ARENA_HALF: 30,
+    ARENA: 120,
+    ARENA_HALF: 60,
     WALL_H: 3,
 
     PLAYER_SPEED: 9.2,
@@ -58,22 +58,27 @@
     RESPAWN_COOLDOWN: 0.8,
 
     SUDDEN_FUSE: 0.9,
-    SUDDEN_SPEED_MULT: 1.2,
-    SUDDEN_SHRINK_PER_SEC: 0.45,
+    SUDDEN_SPEED_MULT: 1.6,
+    SUDDEN_SHRINK_PER_SEC: 0.9,
 
     MAX_PLAYERS: 50,
     BOT_COUNT: 49
   };
 
-  // 12 potongan tembok interior (x, z, lebar, dalam) — sama dengan map render.
+  // Rintangan interior arena 120x120. Semua tetap berada di dalam batas +/-60.
   const FRAGS = [
-    [-20, -18, 14, 1.6], [14, -20, 1.6, 12], [-8, -8, 10, 1.6],
-    [18, -6, 1.6, 14], [0, 0, 1.6, 16], [-24, 4, 1.6, 12],
-    [8, 10, 12, 1.6], [-14, 18, 12, 1.6], [22, 16, 8, 1.6],
-    [-4, 24, 1.6, 10], [24.4, -24, 10, 1.6], [-25.4, -6, 8, 1.6]
+    [-40, -36, 28, 3.2], [28, -40, 3.2, 24], [-16, -16, 20, 3.2],
+    [36, -12, 3.2, 28], [0, 0, 3.2, 32], [-48, 8, 3.2, 24],
+    [16, 20, 24, 3.2], [-28, 36, 24, 3.2], [44, 32, 16, 3.2],
+    [-8, 48, 3.2, 20], [48, -48, 20, 3.2], [-50.8, -12, 16, 3.2],
+    [-42, -10, 3.2, 18], [-30, -50, 24, 3.2], [-4, -38, 18, 3.2],
+    [20, -30, 3.2, 18], [42, -24, 18, 3.2], [-48, 24, 18, 3.2],
+    [-34, 52, 18, 3.2], [6, 38, 3.2, 18], [30, 48, 22, 3.2],
+    [52, 12, 3.2, 20], [36, 4, 18, 3.2], [-10, 8, 18, 3.2],
+    [8, -4, 3.2, 18], [-22, 4, 3.2, 16], [20, 12, 3.2, 16]
   ];
 
-  const BOMB_SPAWNS = [{ x: -20, z: 23 }, { x: 24.5, z: -10.5 }];
+  const BOMB_SPAWNS = [{ x: -40, z: 46 }, { x: 49, z: -21 }];
 
   const BOT_NAMES = [
     'Budi', 'Siti', 'Rizky', 'Andi', 'Dewi', 'Joko', 'Agus', 'Rina', 'Tono', 'Wati',
@@ -727,7 +732,13 @@
           const k = dv > maxDv && dv > 1e-8 ? maxDv / dv : 1;
           bomb.vx += dvx * k; bomb.vz += dvz * k;
           const moved = moveEntity(sim, bomb, bomb.vx * dt, bomb.vz * dt, c.BOMB_RADIUS);
-          bomb.vx = moved.movedX / dt; bomb.vz = moved.movedZ / dt;
+          const movedSpeed = Math.hypot(moved.movedX, moved.movedZ) / dt;
+          if (movedSpeed > spd * 1.15) {
+            // Push-out tembok tidak boleh membuat kecepatan meloncat tajam.
+            bomb.vx = 0; bomb.vz = 0;
+          } else {
+            bomb.vx = moved.movedX / dt; bomb.vz = moved.movedZ / dt;
+          }
           bomb.yaw = angleLerp(bomb.yaw, Math.atan2(dir.x, dir.z), 10 * dt);
           const distAfter = Math.hypot(tgt.x - bomb.x, tgt.z - bomb.z);
           if (distAfter <= c.BOMB_ATTACH_DIST) {
@@ -902,7 +913,12 @@
       const k = dv > maxDv && dv > 1e-8 ? maxDv / dv : 1;
       p.vx += dvx * k; p.vz += dvz * k;
       const res = moveEntity(sim, p, p.vx * dt, p.vz * dt, c.PLAYER_RADIUS);
-      p.vx = res.movedX / dt; p.vz = res.movedZ / dt;
+      const actualSpeed = Math.hypot(res.movedX, res.movedZ) / dt;
+      if (actualSpeed > speed * 1.15) {
+        p.vx = 0; p.vz = 0;
+      } else {
+        p.vx = res.movedX / dt; p.vz = res.movedZ / dt;
+      }
       const moved = Math.hypot(res.movedX, res.movedZ);
       if (moved < Math.min(speed, Math.hypot(p.vx, p.vz)) * dt * 0.3) {
         p.stuckT = Math.max(p.stuckT, 0.25);
@@ -931,7 +947,12 @@
       const k = dv > maxDv && dv > 1e-8 ? maxDv / dv : 1;
       p.vx += dvx * k; p.vz += dvz * k;
       const res = moveEntity(sim, p, p.vx * dt, p.vz * dt, c.PLAYER_RADIUS);
-      p.vx = res.movedX / dt; p.vz = res.movedZ / dt;
+      const actualSpeed = Math.hypot(res.movedX, res.movedZ) / dt;
+      if (actualSpeed > speed * 1.15) {
+        p.vx = 0; p.vz = 0;
+      } else {
+        p.vx = res.movedX / dt; p.vz = res.movedZ / dt;
+      }
       if (il > 0.05) {
         p.yaw = angleLerp(p.yaw, Math.atan2(ix, iz), 9 * dt);
       }

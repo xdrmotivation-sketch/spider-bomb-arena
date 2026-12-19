@@ -162,7 +162,7 @@
     (('ontouchstart' in window) && navigator.maxTouchPoints > 0);
   if (touchMode) document.documentElement.classList.add('touch');
 
-  const W = 60, D = 60, WALL_T = 1.2, WALL_H = 3;
+  const W = 120, D = 120, WALL_T = 1.2, WALL_H = 3;
   const FRAGS = GL.FRAGS;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0b0f17);
@@ -230,8 +230,8 @@
   sun.position.set(22, 52, -30);
   sun.castShadow = !lowGfx;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -54; sun.shadow.camera.right = 54;
-  sun.shadow.camera.top = 54; sun.shadow.camera.bottom = -54;
+  sun.shadow.camera.left = -110; sun.shadow.camera.right = 110;
+  sun.shadow.camera.top = 110; sun.shadow.camera.bottom = -110;
   sun.shadow.camera.near = 5; sun.shadow.camera.far = 150;
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
@@ -285,26 +285,26 @@
   const planeGeo = new THREE.PlaneGeometry(1, 1); planeGeo.rotateX(-Math.PI / 2);
   for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(planeGeo, dangerMat); m.position.y = 0.045; dangerGroup.add(m); }
   scene.add(dangerGroup);
-  let visHalf = 30;
+  let visHalf = 60;
   function setBoundaryVisual(h) {
-    h = clamp(h, 11, 30);
+    h = clamp(h, 23, 60);
     const TT = 0.4, H = 0.62, side = 2 * h;
     const b = boundaryGroup.children; // 0:-z 1:+z 2:-x 3:+x
     b[0].scale.set(side + TT, H, TT); b[0].position.set(0, 0.3, -h);
     b[1].scale.set(side + TT, H, TT); b[1].position.set(0, 0.3, h);
     b[2].scale.set(TT, H, side + TT); b[2].position.set(-h, 0.3, 0);
     b[3].scale.set(TT, H, side + TT); b[3].position.set(h, 0.3, 0);
-    const gap = 30 - h;
+    const gap = 60 - h;
     const d = dangerGroup.children; // 0:-z 1:+z 2:-x 3:+x
     if (gap > 0.01) {
       dangerGroup.visible = true;
-      d[0].scale.set(60, 1, gap); d[0].position.set(0, 0.045, -(h + gap / 2));
-      d[1].scale.set(60, 1, gap); d[1].position.set(0, 0.045, (h + gap / 2));
+      d[0].scale.set(120, 1, gap); d[0].position.set(0, 0.045, -(h + gap / 2));
+      d[1].scale.set(120, 1, gap); d[1].position.set(0, 0.045, (h + gap / 2));
       d[2].scale.set(gap, 1, side); d[2].position.set(-(h + gap / 2), 0.045, 0);
       d[3].scale.set(gap, 1, side); d[3].position.set((h + gap / 2), 0.045, 0);
     } else dangerGroup.visible = false;
   }
-  setBoundaryVisual(30);
+  setBoundaryVisual(60);
 
   // ---------- ledakan FX pool ----------
   const fxList = [];
@@ -427,6 +427,8 @@
   // ---------- bom laba-laba ----------
   function makeBombVis() {
     const g = SpiderBombModel.create({ timerText: '5.0' });
+    // Tinggi model bom dibuat mendekati tinggi avatar (~4 unit).
+    g.scale.setScalar(1.2);
     const u = g.userData;
     const ringMat = new THREE.MeshBasicMaterial({ color: 0xff5a4d, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
     const ring = new THREE.Mesh(new THREE.RingGeometry(3.2, 3.75, 56), ringMat);
@@ -496,7 +498,7 @@
       vis.scaleVis += (1 - vis.scaleVis) * Math.min(1, dt * 9);
       const sc = vis.scaleVis;
       g.visible = true;
-      g.scale.setScalar(sc);
+    g.scale.setScalar(sc * 1.2);
       const smooth = 1 - Math.exp(-Math.max(0, dt) * 25);
       g.position.x += (x - g.position.x) * smooth;
       g.position.z += (z - g.position.z) * smooth;
@@ -544,7 +546,7 @@
 
   let shrinkFlash = 0;
   function syncBoundary(dt, t, activeSim) {
-    const target = activeSim ? activeSim.halfSize : 30;
+    const target = activeSim ? activeSim.halfSize : 60;
     if (Math.abs(target - visHalf) > 4) visHalf = target;
     visHalf += (target - visHalf) * Math.min(1, dt * 6);
     if (Math.abs(target - visHalf) < 0.01) visHalf = target;
@@ -957,7 +959,7 @@
     $('phase-badge').classList.add('hidden');
     $('whiteflash').classList.remove('go');
     ownGroup.visible = false;
-    visHalf = 30; shrinkFlash = 0;
+    visHalf = 60; shrinkFlash = 0;
     applyWalls(FRAGS.map(function (_, i) { return i; }));
     resetBombTimerTexts();
   }
