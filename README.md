@@ -13,6 +13,8 @@ Play in a modern desktop or mobile browser: after GitHub Pages is enabled, open 
 
 The solo mode runs locally in the browser against bots. Invitation codes now connect devices to the same online lobby through PeerJS. The current game simulation remains solo versus bots; real-time player movement still needs the next multiplayer gameplay layer.
 
+Room invitation can start when the host has at least 3 connected players.
+
 ## GitHub Pages
 
 This repository is configured to publish from GitHub Actions. Push to `main`, then wait for **Actions → Deploy Spider Bomb Arena** to finish. The public game address will be `https://<github-username>.github.io/<repository-name>/`.

@@ -632,6 +632,7 @@
   let roomConnections = [];
   let roomPlayers = [];
   let roomIsHost = false;
+  const MIN_ROOM_PLAYERS = 3;
   let gameBotCount = 9;
   let pendingResults = false;
   let resultsAt = 0;
@@ -934,6 +935,29 @@
       list.appendChild(empty);
     }
     $('lobby-n').textContent = String(roomPlayers.length);
+    updateLobbyStart();
+  }
+
+  function updateLobbyStart() {
+    const ready = roomIsHost && roomPlayers.length >= MIN_ROOM_PLAYERS;
+    lobbyReady = ready;
+    $('btn-start').disabled = !ready;
+    $('btn-start').textContent = ready ? 'Mulai Permainan (3 pemain)' : 'Menunggu 3 pemain';
+    if (roomIsHost && !ready) {
+      $('lobby-status').textContent = 'Minimal 3 pemain untuk mulai · sekarang ' + roomPlayers.length + ' pemain.';
+    }
+  }
+
+  function startRoomGame(seed) {
+    if (!roomIsHost || roomPlayers.length < MIN_ROOM_PLAYERS || screen !== 'lobby') return;
+    const roomSeed = seed != null ? seed >>> 0 : ((GL.hashString(roomCode + '|' + Date.now()) ^ ((Math.random() * 0xffffffff) >>> 0)) >>> 0);
+    // Simulasi lokal memakai tiga kursi agar ronde dapat dimulai saat room mencapai 3 pemain.
+    gameBotCount = MIN_ROOM_PLAYERS - 1;
+    for (let i = 0; i < roomConnections.length; i++) {
+      const c = roomConnections[i];
+      if (c && c.open) { try { c.send({ type: 'start', code: roomCode, seed: roomSeed, players: roomPlayers.slice() }); } catch (e) {} }
+    }
+    startGame(roomSeed);
   }
 
   function sendLobbyState() {
@@ -994,7 +1018,14 @@
       roomConn = conn;
       conn.on('open', function () { conn.send({ type: 'join', name: name }); });
       conn.on('data', function (msg) {
-        if (!msg || msg.type !== 'room-state' || msg.code !== code) return;
+        if (!msg || msg.code !== code) return;
+        if (msg.type === 'start') {
+          roomPlayers = msg.players || roomPlayers;
+          gameBotCount = MIN_ROOM_PLAYERS - 1;
+          startGame(msg.seed);
+          return;
+        }
+        if (msg.type !== 'room-state') return;
         roomPlayers = msg.players || [];
         if (screen !== 'lobby') openLobby(code, true, false);
         else renderLobbyPlayers();
@@ -1039,7 +1070,7 @@
     const list = $('lobby-list'); list.innerHTML = '';
     lobbyReady = false;
     $('btn-start').disabled = true;
-    $('btn-start').textContent = 'Mode multiplayer segera tersedia';
+    $('btn-start').textContent = 'Menunggu 3 pemain';
     $('lobby-status').textContent = isHost
       ? 'Room online dibuat. Bagikan kode ini kepada teman.'
       : 'Terhubung ke room host.';
@@ -1300,7 +1331,7 @@
     $('btn-leave-lobby').addEventListener('click', function () { sfx.click(); enterMenu(); });
     $('btn-start').addEventListener('click', function () {
       if (!lobbyReady || screen !== 'lobby') return;
-      sfx.click(); startGame();
+      sfx.click(); startRoomGame();
     });
     $('btn-spec-watch').addEventListener('click', function () { sfx.click(); startSpectating(); });
     $('btn-again').addEventListener('click', function () { if (screen === 'results') { sfx.click(); startGame(); } });
