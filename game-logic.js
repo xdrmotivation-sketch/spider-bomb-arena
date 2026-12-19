@@ -24,7 +24,7 @@
     PLAYER_SPEED: 9.2,
     PLAYER_ACCEL: 34,
     PLAYER_BRAKE: 44,
-    PLAYER_RADIUS: 0.62,
+    PLAYER_RADIUS: 0.75,
 
     BOT_MIN_SPEED: 0.90,          // pengali PLAYER_SPEED (bot lebih lambat sedikit dari pemain)
     BOT_MAX_SPEED: 0.985,
