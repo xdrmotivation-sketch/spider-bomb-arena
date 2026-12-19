@@ -75,10 +75,38 @@
       { id: 'bondol', label: 'Bondol' }
     ]
   };
+  const ARENA_THEME_OPTIONS = [
+    { id: 'forest', label: 'Hutan' },
+    { id: 'ruins', label: 'Gedung Hancur' },
+    { id: 'classic', label: 'Klasik' }
+  ];
+  const ARENA_WEATHER_OPTIONS = [
+    { id: 'day', label: 'Siang' },
+    { id: 'night', label: 'Malam' }
+  ];
   const BOT_HAIR_STYLES = {
     male: ['short', 'spiky', 'fringe', 'bondol'],
     female: ['long', 'ponytail', 'bob', 'bondol']
   };
+  let arenaLook = { theme: 'forest', weather: 'day' };
+  try {
+    const savedArena = JSON.parse(localStorage.getItem('sba_arena') || 'null');
+    if (savedArena) {
+      if (ARENA_THEME_OPTIONS.some(function (item) { return item.id === savedArena.theme; })) arenaLook.theme = savedArena.theme;
+      if (ARENA_WEATHER_OPTIONS.some(function (item) { return item.id === savedArena.weather; })) arenaLook.weather = savedArena.weather;
+    }
+  } catch (e) {}
+  function saveArenaLook() {
+    try { localStorage.setItem('sba_arena', JSON.stringify(arenaLook)); } catch (e) {}
+  }
+  function arenaLabel(options, id, fallback) {
+    const found = options.find(function (item) { return item.id === id; });
+    return found ? found.label : fallback;
+  }
+  function arenaSummaryText() {
+    return arenaLabel(ARENA_THEME_OPTIONS, arenaLook.theme, 'Hutan') + ' · ' +
+      arenaLabel(ARENA_WEATHER_OPTIONS, arenaLook.weather, 'Siang');
+  }
   function defaultHairStyle(gender) { return gender === 'female' ? 'long' : 'short'; }
   let playerLook = {
     gender: 'male', faceShape: 'normal', hairStyle: 'short', shirtStyle: 'hoodie', shirt: 0x4fc3f7,
@@ -324,7 +352,8 @@
   window.addEventListener('resize', fitCamera);
 
   // ---------- lights ----------
-  scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x1a2030, 0.62));
+  const hemi = new THREE.HemisphereLight(0xcfe0ff, 0x1a2030, 0.62);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff1dd, 0.95);
   sun.position.set(22, 52, -30);
   sun.castShadow = !lowGfx;
@@ -404,6 +433,513 @@
     } else dangerGroup.visible = false;
   }
   setBoundaryVisual(60);
+
+  // ---------- tema arena + cuaca siang/malam ----------
+  const ARENA_STYLES = {
+    forest: {
+      day: {
+        bg: 0x6fa9be, fogColor: 0x7ea89c, fogDensity: 0.0028,
+        hemiSky: 0xc8e6f2, hemiGround: 0x243c26, hemiInt: 0.68,
+        sunColor: 0xfff0cc, sunInt: 1.02, rimColor: 0x86c4ea, rimInt: 0.24,
+        floor: 0x2a5633, apron: 0x1a3625, outer: 0x142d1d,
+        wallBody: 0x3f5d3f, wallCap: 0x6f9f5a, outerBody: 0x2c4735, outerCap: 0x5b8d55,
+        grid: false
+      },
+      night: {
+        bg: 0x060d18, fogColor: 0x0a1a2a, fogDensity: 0.0058,
+        hemiSky: 0x4f73aa, hemiGround: 0x081511, hemiInt: 0.72,
+        sunColor: 0xa8c6ff, sunInt: 0.94, rimColor: 0x4c84c8, rimInt: 0.42,
+        floor: 0x16382d, apron: 0x0d211d, outer: 0x0a1c18,
+        wallBody: 0x2e473c, wallCap: 0x486951, outerBody: 0x1d332e, outerCap: 0x3c5a49,
+        grid: false
+      }
+    },
+    ruins: {
+      day: {
+        bg: 0x9ea9a7, fogColor: 0xb1a797, fogDensity: 0.0034,
+        hemiSky: 0xe4dfd4, hemiGround: 0x3d3730, hemiInt: 0.66,
+        sunColor: 0xffdfb4, sunInt: 1.04, rimColor: 0x9fb9d0, rimInt: 0.24,
+        floor: 0x5b544b, apron: 0x3e3934, outer: 0x36322e,
+        wallBody: 0x756f67, wallCap: 0x9a9183, outerBody: 0x59554f, outerCap: 0x8a8478,
+        grid: false
+      },
+      night: {
+        bg: 0x0a0f1a, fogColor: 0x101622, fogDensity: 0.005,
+        hemiSky: 0x6a82b8, hemiGround: 0x20212d, hemiInt: 0.82,
+        sunColor: 0xb9ceff, sunInt: 1.02, rimColor: 0x7d9bd0, rimInt: 0.38,
+        floor: 0x34363f, apron: 0x23252d, outer: 0x1b1d26,
+        wallBody: 0x646570, wallCap: 0x858792, outerBody: 0x54555f, outerCap: 0x7e808c,
+        grid: false
+      }
+    },
+    classic: {
+      day: {
+        bg: 0x18263a, fogColor: 0x1a2940, fogDensity: 0.0028,
+        hemiSky: 0xdbe8ff, hemiGround: 0x222d3a, hemiInt: 0.74,
+        sunColor: 0xfff1dd, sunInt: 1.02, rimColor: 0x6ea8ff, rimInt: 0.32,
+        floor: 0x34425b, apron: 0x182130, outer: 0x111927,
+        wallBody: 0x8f9bb3, wallCap: 0xc9d4e6, outerBody: 0x3f4d68, outerCap: 0x59b9df,
+        grid: true, gridOpacity: 0.68
+      },
+      night: {
+        bg: 0x070b13, fogColor: 0x070b13, fogDensity: 0.0042,
+        hemiSky: 0x4f67a0, hemiGround: 0x0b111c, hemiInt: 0.63,
+        sunColor: 0xaac4ff, sunInt: 0.78, rimColor: 0x52b9e8, rimInt: 0.46,
+        floor: 0x1d2738, apron: 0x101722, outer: 0x0c111b,
+        wallBody: 0x515c72, wallCap: 0x7c879f, outerBody: 0x2a3448, outerCap: 0x3c8bab,
+        grid: true, gridOpacity: 0.42
+      }
+    }
+  };
+
+  const outerGround = new THREE.Mesh(
+    new THREE.BoxGeometry(230, 0.2, 230),
+    new THREE.MeshStandardMaterial({ color: 0x1f3b28, roughness: 0.98 })
+  );
+  outerGround.position.y = -0.36; outerGround.receiveShadow = true; scene.add(outerGround);
+
+  function makeThemeRng(seed) {
+    let s = seed >>> 0;
+    return function () {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+  function fragOccupied(x, z, pad) {
+    for (let i = 0; i < FRAGS.length; i++) {
+      const f = FRAGS[i];
+      if (Math.abs(x - f[0]) < f[2] / 2 + pad && Math.abs(z - f[1]) < f[3] / 2 + pad) return true;
+    }
+    return false;
+  }
+
+  // ----- HUTAN -----
+  const forestGroup = new THREE.Group(); forestGroup.name = 'tema-hutan'; scene.add(forestGroup);
+  const forestNightGroup = new THREE.Group(); forestGroup.add(forestNightGroup);
+  const treeTrunkMat = new THREE.MeshStandardMaterial({ color: 0x5a3b26, roughness: 0.94 });
+  const leafMats = [
+    new THREE.MeshStandardMaterial({ color: 0x2c7037, roughness: 0.88 }),
+    new THREE.MeshStandardMaterial({ color: 0x3b803f, roughness: 0.88 }),
+    new THREE.MeshStandardMaterial({ color: 0x23602e, roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ color: 0x428a45, roughness: 0.86 })
+  ];
+  const treeTrunkGeo = new THREE.CylinderGeometry(0.38, 0.66, 3.8, 6);
+  const pineLowerGeo = new THREE.ConeGeometry(2.7, 4.1, 7);
+  const pineUpperGeo = new THREE.ConeGeometry(2.0, 3.2, 7);
+  const leafBlobGeo = new THREE.IcosahedronGeometry(2.1, 0);
+  const bushGeo = new THREE.IcosahedronGeometry(1.0, 0);
+  const rockGeo = new THREE.DodecahedronGeometry(1.05, 0);
+  const forestRockMat = new THREE.MeshStandardMaterial({ color: 0x6d7168, roughness: 0.95 });
+  const forestRng = makeThemeRng(0x51a7f00d);
+
+  function addForestTree(x, z, scale, broadleaf, matIdx) {
+    const tree = new THREE.Group();
+    tree.position.set(x, -0.26, z);
+    const trunk = new THREE.Mesh(treeTrunkGeo, treeTrunkMat);
+    trunk.position.y = 1.9 * scale; trunk.scale.set(scale, scale, scale); tree.add(trunk);
+    if (broadleaf) {
+      const m1 = leafMats[matIdx % leafMats.length];
+      const m2 = leafMats[(matIdx + 1) % leafMats.length];
+      const main = new THREE.Mesh(leafBlobGeo, m1);
+      main.position.set(0, 4.7 * scale, 0); main.scale.set(1.25 * scale, 1.08 * scale, 1.25 * scale); tree.add(main);
+      const sideA = new THREE.Mesh(leafBlobGeo, m2);
+      sideA.position.set(1.3 * scale, 4.15 * scale, 0.5 * scale); sideA.scale.set(0.9 * scale, 0.8 * scale, 0.9 * scale); tree.add(sideA);
+      const sideB = new THREE.Mesh(leafBlobGeo, m1);
+      sideB.position.set(-1.2 * scale, 4.45 * scale, -0.45 * scale); sideB.scale.set(0.84 * scale, 0.78 * scale, 0.84 * scale); tree.add(sideB);
+    } else {
+      const low = new THREE.Mesh(pineLowerGeo, leafMats[matIdx % 2]);
+      low.position.y = 4.15 * scale; low.scale.set(scale, scale, scale); tree.add(low);
+      const high = new THREE.Mesh(pineUpperGeo, leafMats[(matIdx + 2) % leafMats.length]);
+      high.position.y = 5.92 * scale; high.scale.set(scale, scale, scale); tree.add(high);
+    }
+    forestGroup.add(tree);
+  }
+  // pepohonan di belakang dan samping arena
+  for (let x = -60; x <= 60; x += 10) {
+    addForestTree(x + (forestRng() - 0.5) * 4, -67 - forestRng() * 7, 0.96 + forestRng() * 0.34, forestRng() < 0.5, Math.floor(forestRng() * 4));
+  }
+  for (let z = -45; z <= 50; z += 11) {
+    addForestTree(-67 - forestRng() * 7, z + (forestRng() - 0.5) * 4, 0.9 + forestRng() * 0.3, forestRng() < 0.55, Math.floor(forestRng() * 4));
+  }
+  for (let z = -48; z <= 48; z += 15) {
+    addForestTree(65.5 + forestRng() * 5, z + (forestRng() - 0.5) * 3, 0.7 + forestRng() * 0.24, forestRng() < 0.6, Math.floor(forestRng() * 4));
+  }
+  for (let x = -34; x <= 40; x += 14) {
+    addForestTree(x + (forestRng() - 0.5) * 3, 66 + forestRng() * 5, 0.66 + forestRng() * 0.22, forestRng() < 0.65, Math.floor(forestRng() * 4));
+  }
+  // semak & batu di tepi luar
+  for (let i = 0; i < 28; i++) {
+    const side = i % 4;
+    const t = (forestRng() - 0.5) * 118;
+    let x, z;
+    if (side === 0) { x = t; z = -62.3 - forestRng() * 2.2; }
+    else if (side === 1) { x = -62.3 - forestRng() * 2.2; z = t; }
+    else if (side === 2) { x = 62.3 + forestRng() * 2.2; z = t; }
+    else { x = t; z = 62.3 + forestRng() * 2.2; }
+    const sc = 0.55 + forestRng() * 0.8;
+    const bush = new THREE.Mesh(bushGeo, leafMats[i % leafMats.length]);
+    bush.position.set(x, -0.26 + 0.55 * sc, z);
+    bush.scale.set(sc * (0.9 + forestRng() * 0.35), sc * 0.75, sc * (0.9 + forestRng() * 0.35));
+    bush.rotation.y = forestRng() * 6.28;
+    forestGroup.add(bush);
+  }
+  for (let i = 0; i < 15; i++) {
+    const a = forestRng() * Math.PI * 2;
+    const r = 67 + forestRng() * 7;
+    const sc = 0.7 + forestRng() * 1.15;
+    const rock = new THREE.Mesh(rockGeo, forestRockMat);
+    rock.position.set(Math.cos(a) * r, -0.26 + 0.42 * sc, Math.sin(a) * r);
+    rock.scale.set(sc, sc * (0.65 + forestRng() * 0.35), sc);
+    rock.rotation.set(forestRng() * 3, forestRng() * 6.28, forestRng() * 3);
+    forestGroup.add(rock);
+  }
+  // rumput & bunga kecil di dalam arena (dekorasi, bukan rintangan)
+  const grassMat = new THREE.MeshStandardMaterial({ color: 0x4b8542, roughness: 0.9 });
+  const grassGeo = new THREE.ConeGeometry(0.15, 0.72, 4);
+  const grassCount = 190;
+  const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
+  const dummy = new THREE.Object3D();
+  let grassPlaced = 0, grassTries = 0;
+  while (grassPlaced < grassCount && grassTries < 2000) {
+    grassTries++;
+    const x = (forestRng() - 0.5) * 114, z = (forestRng() - 0.5) * 114;
+    if (fragOccupied(x, z, 0.55)) continue;
+    const sc = 0.55 + forestRng() * 0.85;
+    dummy.position.set(x, 0.32 * sc, z);
+    dummy.rotation.set(0, forestRng() * 6.28, (forestRng() - 0.5) * 0.25);
+    dummy.scale.set(sc, sc, sc);
+    dummy.updateMatrix();
+    grassInst.setMatrixAt(grassPlaced++, dummy.matrix);
+  }
+  grassInst.count = grassPlaced; grassInst.frustumCulled = false; forestGroup.add(grassInst);
+
+  const flowerSpecs = [
+    { color: 0xffe066, count: 24 },
+    { color: 0xff8fa3, count: 20 },
+    { color: 0xf5f7ff, count: 20 }
+  ];
+  const flowerGeo = new THREE.IcosahedronGeometry(0.13, 0);
+  flowerSpecs.forEach(function (spec, si) {
+    const mat = new THREE.MeshStandardMaterial({ color: spec.color, roughness: 0.7, emissive: spec.color, emissiveIntensity: 0.08 });
+    const inst = new THREE.InstancedMesh(flowerGeo, mat, spec.count);
+    let placed = 0, tries = 0;
+    while (placed < spec.count && tries < 800) {
+      tries++;
+      const x = (forestRng() - 0.5) * 112, z = (forestRng() - 0.5) * 112;
+      if (fragOccupied(x, z, 0.55)) continue;
+      const sc = 0.8 + forestRng() * 0.8;
+      dummy.position.set(x, 0.26 + forestRng() * 0.15, z);
+      dummy.rotation.set(0, forestRng() * 6.28, 0);
+      dummy.scale.set(sc, sc * 0.8, sc);
+      dummy.updateMatrix();
+      inst.setMatrixAt(placed++, dummy.matrix);
+    }
+    inst.count = placed; inst.frustumCulled = false; forestGroup.add(inst);
+  });
+
+  // lentera hangat + kunang-kunang saat malam
+  const forestPostMat = new THREE.MeshStandardMaterial({ color: 0x3d2c20, roughness: 0.88 });
+  const forestLampMat = new THREE.MeshStandardMaterial({ color: 0x7b6b4a, emissive: 0xffb24d, emissiveIntensity: 0.12, roughness: 0.45 });
+  const forestLampLights = [];
+  [[-63, -63], [63, -63], [-63, 63], [63, 63]].forEach(function (p) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 4.6, 0.24), forestPostMat);
+    post.position.set(p[0], 2.04, p[1]); forestGroup.add(post);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.28, 0.72), forestPostMat);
+    base.position.set(p[0], -0.12, p[1]); forestGroup.add(base);
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.62), forestLampMat);
+    lamp.position.set(p[0], 4.65, p[1]); forestGroup.add(lamp);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.36, 4), forestPostMat);
+    roof.position.set(p[0], 5.19, p[1]); roof.rotation.y = Math.PI / 4; forestGroup.add(roof);
+    const light = new THREE.PointLight(0xffc46b, 0, 40, 1.6);
+    light.position.set(p[0], 4.65, p[1]); forestNightGroup.add(light); forestLampLights.push(light);
+  });
+  function makeGlowTexture() {
+    const c = document.createElement('canvas'); c.width = 32; c.height = 32;
+    const x = c.getContext('2d');
+    const g = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,244,170,0.95)'); g.addColorStop(1, 'rgba(255,220,100,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 32, 32);
+    return new THREE.CanvasTexture(c);
+  }
+  const fireflyCount = 72;
+  const fireflyPos = new Float32Array(fireflyCount * 3);
+  for (let i = 0; i < fireflyCount; i++) {
+    fireflyPos[i * 3] = (forestRng() - 0.5) * 112;
+    fireflyPos[i * 3 + 1] = 0.9 + forestRng() * 4.0;
+    fireflyPos[i * 3 + 2] = (forestRng() - 0.5) * 112;
+  }
+  const fireflyGeo = new THREE.BufferGeometry();
+  fireflyGeo.setAttribute('position', new THREE.BufferAttribute(fireflyPos, 3));
+  const fireflyMat = new THREE.PointsMaterial({
+    color: 0xffe68a, size: 0.55, map: makeGlowTexture(), transparent: true, opacity: 0.85,
+    depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false
+  });
+  const fireflies = new THREE.Points(fireflyGeo, fireflyMat);
+  fireflies.frustumCulled = false; forestNightGroup.add(fireflies);
+
+  // ----- GEDUNG HANCUR -----
+  const ruinsGroup = new THREE.Group(); ruinsGroup.name = 'tema-gedung-hancur'; scene.add(ruinsGroup);
+  const ruinsFireGroup = new THREE.Group(); ruinsGroup.add(ruinsFireGroup);
+  const concreteMain = new THREE.MeshStandardMaterial({ color: 0x716b62, roughness: 0.96 });
+  const concreteAlt = new THREE.MeshStandardMaterial({ color: 0x605b54, roughness: 0.97 });
+  const concreteDark = new THREE.MeshStandardMaterial({ color: 0x4b4742, roughness: 0.98 });
+  const concreteLight = new THREE.MeshStandardMaterial({ color: 0x878074, roughness: 0.95 });
+  const concreteMats = [concreteMain, concreteAlt, concreteDark, concreteLight];
+  const ruinInteriorMat = new THREE.MeshStandardMaterial({ color: 0x141519, roughness: 1 });
+  const rebarMat = new THREE.MeshStandardMaterial({ color: 0x4a2d22, roughness: 0.65, metalness: 0.3 });
+  const rubbleBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const rubbleRockGeo = new THREE.DodecahedronGeometry(1, 0);
+  const ruinWallT = 0.9;
+
+  function addRuinBox(parent, w, h, d, mat, x, y, z, rx, ry, rz) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    if (rx) m.rotation.x = rx;
+    if (ry) m.rotation.y = ry;
+    if (rz) m.rotation.z = rz;
+    parent.add(m);
+    return m;
+  }
+  function makeRuinFacade(width, floors, seed, opts) {
+    opts = opts || {};
+    const rng = makeThemeRng(seed);
+    const g = new THREE.Group();
+    const floorH = opts.floorH || 3.15;
+    const H = floors * floorH;
+    const half = width / 2;
+    const edgeW = Math.max(1.45, width * 0.095);
+    const centerW = Math.max(0.9, width * 0.06);
+    const T = ruinWallT;
+    // pondasi
+    addRuinBox(g, width + 0.5, 0.8, T + 0.3, concreteDark, 0, 0.4, 0);
+    // dinding interior gelap supaya lubang jendela terlihat seperti ruangan
+    addRuinBox(g, width - 1.0, H * 0.78, 0.25, ruinInteriorMat, 0, H * 0.39, -1.45);
+    // tiang kiri, tengah, kanan dengan patahan berbeda
+    const leftTop = H * (opts.leftHeight || 0.88);
+    const rightTop = H * (opts.rightHeight || 0.96);
+    const centerTop = H * (opts.centerHeight || 0.72);
+    addRuinBox(g, edgeW, leftTop, T, concreteMain, -half + edgeW / 2, leftTop / 2, 0);
+    addRuinBox(g, edgeW, rightTop, T, concreteAlt, half - edgeW / 2, rightTop / 2, 0);
+    addRuinBox(g, centerW, centerTop, T, concreteDark, 0, centerTop / 2, 0);
+    // balok antar lantai + bukaan jendela
+    for (let f = 0; f < floors; f++) {
+      const y0 = f * floorH;
+      if (f > 0) addRuinBox(g, width + 0.12, 0.58, T + 0.05, f % 2 ? concreteAlt : concreteMain, 0, y0 + 0.29, 0);
+      if (f < floors - 1) {
+        addRuinBox(g, width + 0.12, 0.64, T + 0.05, f % 2 ? concreteMain : concreteAlt, 0, y0 + floorH - 0.32, 0);
+      }
+    }
+    // puncak dinding yang runtuh tidak rata
+    let bx = -half + edgeW * 0.5;
+    while (bx < half - edgeW * 0.5) {
+      const chunkW = 1.5 + rng() * 2.6;
+      const w = Math.min(chunkW, half - edgeW * 0.5 - bx);
+      if (w > 0.35 && rng() > 0.3) {
+        const chunkH = 0.45 + rng() * 1.15;
+        addRuinBox(g, w, chunkH, T + 0.05, concreteMats[Math.floor(rng() * 4)], bx + w / 2, H - chunkH / 2 - rng() * 0.25, 0);
+      }
+      bx += chunkW;
+    }
+    // dinding samping yang tersisa
+    const sideDepth = 2.6 + rng() * 2.0;
+    const sideH = H * (0.42 + rng() * 0.2);
+    addRuinBox(g, T, sideH, sideDepth, concreteDark, -half + T / 2, sideH / 2, -sideDepth / 2);
+    // puing beton miring di depan
+    addRuinBox(g, 4.4, 0.38, 2.2, concreteAlt, width * 0.2, 0.55, 1.35, 0.08, -0.24, -0.35);
+    addRuinBox(g, 2.8, 0.32, 1.8, concreteMain, -width * 0.24, 0.42, 1.0, -0.05, 0.32, 0.22);
+    // besi beton menjulang
+    for (let i = 0; i < 4; i++) {
+      const rx = (rng() - 0.5) * width * 0.8;
+      const baseTop = Math.abs(rx) < centerW ? centerTop : (rx < 0 ? leftTop : rightTop);
+      const rod = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.95 + rng() * 0.7, 0.075), rebarMat);
+      rod.position.set(rx, baseTop - 0.05 + 0.35, 0.1 + rng() * 0.2);
+      rod.rotation.z = (rng() - 0.5) * 0.75;
+      rod.rotation.x = (rng() - 0.5) * 0.45;
+      g.add(rod);
+    }
+    return g;
+  }
+  function placeRuinFacade(x, z, rotY, width, floors, seed, opts) {
+    const g = makeRuinFacade(width, floors, seed, opts);
+    g.position.set(x, -0.26, z); g.rotation.y = rotY; ruinsGroup.add(g);
+    return g;
+  }
+  placeRuinFacade(-43, -68.5, 0, 20, 3, 101, { leftHeight: 0.86, rightHeight: 0.97, centerHeight: 0.68 });
+  placeRuinFacade(3, -69.5, 0, 21, 2, 202, { floorH: 3.3, leftHeight: 0.95, rightHeight: 0.8, centerHeight: 0.88 });
+  placeRuinFacade(35, -68.5, 0, 17, 3, 303, { leftHeight: 0.82, rightHeight: 0.94, centerHeight: 0.76 });
+  placeRuinFacade(-69, -29, Math.PI / 2, 21, 3, 404, { leftHeight: 0.9, rightHeight: 0.82, centerHeight: 0.7 });
+  placeRuinFacade(-70, 28, Math.PI / 2, 17, 2, 505, { floorH: 3.25, leftHeight: 0.92, rightHeight: 0.88, centerHeight: 0.8 });
+
+  function addRubbleCluster(cx, cz, count, spreadX, spreadZ, seed) {
+    const rng = makeThemeRng(seed);
+    for (let i = 0; i < count; i++) {
+      const x = cx + (rng() - 0.5) * 2 * spreadX;
+      const z = cz + (rng() - 0.5) * 2 * spreadZ;
+      if (Math.abs(x) < 62.4 && Math.abs(z) < 62.4) continue;
+      const sc = 0.32 + rng() * 0.95;
+      const m = new THREE.Mesh(rng() < 0.52 ? rubbleBoxGeo : rubbleRockGeo, concreteMats[Math.floor(rng() * 4)]);
+      const sy = sc * (0.55 + rng() * 0.65);
+      m.position.set(x, -0.26 + sy * 0.48, z);
+      m.scale.set(sc * (0.8 + rng() * 0.7), sy, sc * (0.75 + rng() * 0.55));
+      m.rotation.set(rng() * 2.6, rng() * 6.28, rng() * 2.2);
+      ruinsGroup.add(m);
+    }
+  }
+  addRubbleCluster(-43, -65.2, 10, 8.5, 1.7, 611);
+  addRubbleCluster(3, -65.4, 9, 9.0, 1.7, 622);
+  addRubbleCluster(35, -65.1, 8, 7.5, 1.7, 633);
+  addRubbleCluster(-65.2, -29, 10, 1.7, 9.0, 644);
+  addRubbleCluster(-65.4, 28, 8, 1.7, 7.0, 655);
+
+  // pilar patah di tepi luar
+  function addRuinPillar(x, z, h, seed) {
+    const rng = makeThemeRng(seed);
+    addRuinBox(ruinsGroup, 1.5, 0.38, 1.5, concreteDark, x, -0.26 + 0.19, z);
+    addRuinBox(ruinsGroup, 1.05, h, 1.05, rng() < 0.5 ? concreteMain : concreteAlt, x, -0.26 + 0.38 + h / 2, z, 0, rng() * 0.25, 0);
+    addRuinBox(ruinsGroup, 1.25, 0.28, 1.25, concreteLight, x, -0.26 + 0.38 + h + 0.08, z, 0.08, rng(), 0.08);
+    const rod = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.8, 0.07), rebarMat);
+    rod.position.set(x + 0.18, -0.26 + 0.38 + h + 0.48, z); rod.rotation.z = 0.32; ruinsGroup.add(rod);
+  }
+  addRuinPillar(64.9, -36, 3.6, 701);
+  addRuinPillar(65.2, 25, 2.9, 702);
+  addRuinPillar(-25, 64.9, 3.4, 703);
+  addRuinPillar(31, 65.1, 2.6, 704);
+  // puing rendah di sisi depan
+  addRubbleCluster(64.5, -8, 5, 1.1, 5.5, 711);
+  addRubbleCluster(62.5, 42, 5, 1.1, 4.5, 712);
+  addRubbleCluster(8, 64.5, 5, 5.5, 1.1, 713);
+  addRubbleCluster(-46, 63.5, 4, 4.5, 1.1, 714);
+
+  // bara api saat malam
+  const ruinBarrelMat = new THREE.MeshStandardMaterial({ color: 0x2f2c2c, roughness: 0.72, metalness: 0.45 });
+  const ruinsFireMat = new THREE.MeshStandardMaterial({ color: 0xff9a44, emissive: 0xff5a1f, emissiveIntensity: 2.4, roughness: 0.4 });
+  const ruinsFireCoreMat = new THREE.MeshBasicMaterial({ color: 0xffe28a });
+  const ruinsFireLights = [];
+  const ruinFireMeshes = [];
+  const ruinFireGlows = [];
+  [[64, -28], [64, 22], [-22, 64], [28, 64]].forEach(function (p, i) {
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.68, 0.95, 7), ruinBarrelMat);
+    barrel.position.set(p[0], 0.22, p[1]); ruinsGroup.add(barrel);
+    const fire = new THREE.Group();
+    fire.position.set(p[0], 0.66, p[1]);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.15, 5), ruinsFireMat);
+    flame.position.y = 0.55; flame.rotation.y = i * 0.6; fire.add(flame);
+    const core = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.68, 5), ruinsFireCoreMat);
+    core.position.y = 0.42; core.rotation.y = i * 0.6 + 0.4; fire.add(core);
+    ruinsFireGroup.add(fire);
+    ruinFireMeshes.push(fire);
+    const glow = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 0), ruinsFireCoreMat);
+    glow.position.set(p[0], 0.88, p[1]); ruinsFireGroup.add(glow);
+    ruinFireGlows.push(glow);
+    const light = new THREE.PointLight(0xff8a3d, 0, 68, 1.35);
+    light.position.set(p[0], 2.2, p[1]); ruinsFireGroup.add(light); ruinsFireLights.push(light);
+  });
+
+  // retakan & puing kecil di lantai arena
+  const crackMat = new THREE.MeshStandardMaterial({ color: 0x2c2926, roughness: 1 });
+  const crackGeo = new THREE.BoxGeometry(1, 0.025, 0.09);
+  const crackCount = 38;
+  const crackInst = new THREE.InstancedMesh(crackGeo, crackMat, crackCount);
+  const ruinsRng = makeThemeRng(0xc0ffee);
+  let crackPlaced = 0, crackTries = 0;
+  while (crackPlaced < crackCount && crackTries < 800) {
+    crackTries++;
+    const x = (ruinsRng() - 0.5) * 110, z = (ruinsRng() - 0.5) * 110;
+    if (fragOccupied(x, z, 0.6)) continue;
+    const len = 1.6 + ruinsRng() * 4.5;
+    dummy.position.set(x, 0.036, z);
+    dummy.rotation.set(0, ruinsRng() * Math.PI, 0);
+    dummy.scale.set(len, 1, 0.7 + ruinsRng() * 0.9);
+    dummy.updateMatrix();
+    crackInst.setMatrixAt(crackPlaced++, dummy.matrix);
+  }
+  crackInst.count = crackPlaced; crackInst.frustumCulled = false; ruinsGroup.add(crackInst);
+  const ruinSmallCount = 24;
+  const ruinSmallInst = new THREE.InstancedMesh(rubbleRockGeo, concreteAlt, ruinSmallCount);
+  let smallPlaced = 0, smallTries = 0;
+  while (smallPlaced < ruinSmallCount && smallTries < 800) {
+    smallTries++;
+    const x = (ruinsRng() - 0.5) * 108, z = (ruinsRng() - 0.5) * 108;
+    if (fragOccupied(x, z, 0.7)) continue;
+    const sc = 0.16 + ruinsRng() * 0.26;
+    dummy.position.set(x, 0.12 + sc * 0.35, z);
+    dummy.rotation.set(ruinsRng() * 3, ruinsRng() * 6.28, ruinsRng() * 3);
+    dummy.scale.set(sc, sc * 0.7, sc);
+    dummy.updateMatrix();
+    ruinSmallInst.setMatrixAt(smallPlaced++, dummy.matrix);
+  }
+  ruinSmallInst.count = smallPlaced; ruinSmallInst.frustumCulled = false; ruinsGroup.add(ruinSmallInst);
+
+  function updateArenaSummary() {
+    const label = arenaSummaryText();
+    const summary = $('arena-summary');
+    if (summary) summary.textContent = label;
+    const hudArena = $('hud-arena');
+    if (hudArena) hudArena.textContent = label;
+  }
+
+  function applyArenaTheme() {
+    const theme = arenaLook.theme;
+    const weather = arenaLook.weather;
+    const styles = ARENA_STYLES[theme] || ARENA_STYLES.forest;
+    const style = styles[weather] || styles.day;
+    const isNight = weather === 'night';
+    scene.background.setHex(style.bg);
+    if (!(scene.fog instanceof THREE.FogExp2)) scene.fog = new THREE.FogExp2(style.fogColor, style.fogDensity);
+    scene.fog.color.setHex(style.fogColor);
+    scene.fog.density = style.fogDensity;
+    hemi.color.setHex(style.hemiSky); hemi.groundColor.setHex(style.hemiGround); hemi.intensity = style.hemiInt;
+    sun.color.setHex(style.sunColor); sun.intensity = style.sunInt;
+    rim.color.setHex(style.rimColor); rim.intensity = style.rimInt;
+    floor.material.color.setHex(style.floor);
+    apron.material.color.setHex(style.apron);
+    outerGround.material.color.setHex(style.outer);
+    outerGround.visible = theme !== 'classic';
+    grid.visible = !!style.grid;
+    if (grid.visible) grid.material.opacity = style.gridOpacity;
+    wallMat.innerBody.color.setHex(style.wallBody); wallMat.innerCap.color.setHex(style.wallCap);
+    wallMat.outerBody.color.setHex(style.outerBody); wallMat.outerCap.color.setHex(style.outerCap);
+    wallMat.outerCap.emissive.setHex(theme === 'classic' ? 0x082b3a : 0x000000);
+    wallMat.outerCap.emissiveIntensity = theme === 'classic' ? (isNight ? 0.65 : 0.45) : 0;
+
+    const forestOn = theme === 'forest';
+    const ruinsOn = theme === 'ruins';
+    forestGroup.visible = forestOn;
+    ruinsGroup.visible = ruinsOn;
+    forestNightGroup.visible = forestOn && isNight;
+    ruinsFireGroup.visible = ruinsOn && isNight;
+    forestLampMat.color.setHex(isNight ? 0xffd58a : 0x7b6b4a);
+    forestLampMat.emissiveIntensity = isNight ? 2.4 : 0.12;
+    forestLampLights.forEach(function (l) { l.intensity = forestOn && isNight ? 1.2 : 0; });
+    ruinsFireMat.emissiveIntensity = isNight ? 2.5 : 0.35;
+    ruinsFireLights.forEach(function (l) { l.intensity = ruinsOn && isNight ? 2.35 : 0; });
+    ruinFireGlows.forEach(function (g) { g.visible = ruinsOn && isNight; });
+    if (isNight && forestOn) fireflies.visible = true; else fireflies.visible = false;
+    updateArenaSummary();
+  }
+
+  function updateArenaAmbient(t) {
+    const isNight = arenaLook.weather === 'night';
+    if (!isNight) return;
+    if (arenaLook.theme === 'forest') {
+      fireflies.rotation.y = Math.sin(t * 0.12) * 0.07;
+      fireflies.position.y = Math.sin(t * 0.7) * 0.22;
+      fireflyMat.opacity = 0.66 + 0.22 * Math.sin(t * 1.7);
+      for (let i = 0; i < forestLampLights.length; i++) {
+        forestLampLights[i].intensity = 1.16 + 0.08 * Math.sin(t * 3.1 + i * 1.7);
+      }
+    } else if (arenaLook.theme === 'ruins') {
+      for (let i = 0; i < ruinsFireLights.length; i++) {
+        ruinsFireLights[i].intensity = 2.3 + 0.38 * Math.sin(t * 7.2 + i * 1.9) + 0.14 * Math.sin(t * 13.4 + i * 2.3);
+      }
+      for (let i = 0; i < ruinFireMeshes.length; i++) {
+        const s = 1 + 0.12 * Math.sin(t * 9.5 + i * 2.1);
+        ruinFireMeshes[i].scale.set(s, 1 + 0.2 * Math.sin(t * 11.3 + i), s);
+        const gs = 0.88 + 0.16 * Math.sin(t * 8.3 + i * 1.7);
+        ruinFireGlows[i].scale.setScalar(gs);
+      }
+    }
+  }
 
   // ---------- ledakan FX pool ----------
   const fxList = [];
@@ -1727,9 +2263,42 @@
     updateCharacterSummary();
   }
 
+  function renderArenaCustomizer() {
+    const themeWrap = $('arena-theme-options');
+    const weatherWrap = $('arena-weather-options');
+    if (!themeWrap || !weatherWrap) return;
+    function optionButton(label, active, onClick) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'choice-btn' + (active ? ' active' : '');
+      button.textContent = label;
+      button.addEventListener('click', function () { sfx.click(); onClick(); });
+      return button;
+    }
+    themeWrap.innerHTML = '';
+    ARENA_THEME_OPTIONS.forEach(function (item) {
+      themeWrap.appendChild(optionButton(item.label, arenaLook.theme === item.id, function () {
+        arenaLook.theme = item.id; saveArenaLook(); applyArenaTheme(); renderArenaCustomizer();
+      }));
+    });
+    weatherWrap.innerHTML = '';
+    ARENA_WEATHER_OPTIONS.forEach(function (item) {
+      weatherWrap.appendChild(optionButton(item.label, arenaLook.weather === item.id, function () {
+        arenaLook.weather = item.id; saveArenaLook(); applyArenaTheme(); renderArenaCustomizer();
+      }));
+    });
+    updateArenaSummary();
+  }
+
+  function setupArenaCustomizer() {
+    renderArenaCustomizer();
+    applyArenaTheme();
+  }
+
   function bindUi() {
     const inpName = $('inp-name'), inpCode = $('inp-code');
     setupCharacterCustomizer();
+    setupArenaCustomizer();
     let saved = '';
     try { saved = localStorage.getItem('sba_name') || ''; } catch (e) {}
     if (params.get('name')) inpName.value = params.get('name');
@@ -1868,6 +2437,7 @@
     syncBoundary(dt, t, activeSim);
     syncHighlight(t, activeSim);
     updateFx(dt);
+    updateArenaAmbient(t);
     renderFrame(dt, t);
     if (screen === 'menu') updateCharacterPreview(dt, t);
   }
@@ -1891,6 +2461,7 @@
     window.__arena = {
       get screen() { return screen; },
       get sim() { return sim; },
+      get arenaLook() { return { theme: arenaLook.theme, weather: arenaLook.weather }; },
       get roomCode() { return roomCode; },
       get playerName() { return playerName; },
       get touch() { return document.documentElement.classList.contains('touch'); },

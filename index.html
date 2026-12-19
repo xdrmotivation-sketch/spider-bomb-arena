@@ -106,9 +106,11 @@
   .menu-card { padding: 20px; display: flex; flex-direction: column; gap: 11px; }
   .field-label { font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: .6px; text-transform: uppercase; }
   .character-builder { padding: 13px; border-radius: 15px; background: rgba(3,6,12,.52); border: 1px solid rgba(95,208,245,.2); display: flex; flex-direction: column; gap: 9px; }
+  .arena-builder { padding: 12px 13px; border-radius: 15px; background: rgba(3,6,12,.46); border: 1px solid rgba(255,176,143,.2); display: flex; flex-direction: column; gap: 9px; }
   .character-builder-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .character-builder-head b { font-size: 13px; color: #e8eef8; }
   .character-builder-head span { font-size: 10px; color: var(--cyan); text-transform: uppercase; letter-spacing: 1px; }
+  .arena-builder .character-builder-head span { color: var(--accent-2); }
   .custom-row { display: flex; flex-direction: column; gap: 5px; }
   .custom-label { font-size: 10px; font-weight: 800; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; }
   .choice-list { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -474,7 +476,7 @@
     <div class="hud-box">
       <div class="hud-label">PEMAIN HIDUP</div>
       <div class="hud-big"><span id="alive-n">50</span><span class="hud-dim">/ <span id="alive-total">50</span></span></div>
-      <div class="hud-sub"><span id="arena-pct">100%</span> arena · <span id="wall-count">12</span> tembok</div>
+      <div class="hud-sub"><span id="arena-pct">100%</span> arena · <span id="wall-count">12</span> tembok · <span id="hud-arena">Hutan · Siang</span></div>
     </div>
     <div class="hud-center">
       <div id="timer-pill"><span id="timer-label">SISA WAKTU</span><span id="timer-text">5:00</span></div>
@@ -553,6 +555,11 @@
         <div class="custom-row"><div class="custom-label">Warna baju</div><div class="choice-list" id="custom-shirt-colors"></div></div>
         <div class="custom-row"><div class="custom-label">Warna kulit</div><div class="choice-list" id="custom-skin-colors"></div></div>
         <div class="custom-summary" id="custom-summary">Laki-laki · muka biasa · rambut pendek · hoodie biru · kulit putih</div>
+      </div>
+      <div class="arena-builder" id="arena-builder">
+        <div class="character-builder-head"><b>Tema arena &amp; cuaca</b><span id="arena-summary">Hutan · Siang</span></div>
+        <div class="custom-row"><div class="custom-label">Tema arena</div><div class="choice-list" id="arena-theme-options"></div></div>
+        <div class="custom-row"><div class="custom-label">Cuaca</div><div class="choice-list" id="arena-weather-options"></div></div>
       </div>
       <div class="solo-options">
         <label class="field-label" for="bot-count">Mode solo · pilih jumlah bot</label>
