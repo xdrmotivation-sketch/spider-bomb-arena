@@ -288,9 +288,9 @@
     const KNEE_SWEEP = [-8, -3, 2, 8];
     const FOOT_SWEEP = [-18, -8, 4, 16];
 
-    const jointGeo = new THREE.IcosahedronGeometry(0.25, 0);
-    const socketGeo = new THREE.IcosahedronGeometry(0.22, 0);
-    const footGeo = new THREE.SphereGeometry(0.16, 8, 5);
+    const jointGeo = new THREE.IcosahedronGeometry(0.20, 0);
+    const socketGeo = new THREE.IcosahedronGeometry(0.18, 0);
+    const footGeo = new THREE.SphereGeometry(0.10, 6, 4);
     const legs = [];
 
     function polar(side, deg, radius, y) {
@@ -311,8 +311,8 @@
 
         const kneeLocal = knee.clone().sub(root);
         const footLocal = foot.clone().sub(root);
-        segmentBetween(THREE, leg, new THREE.Vector3(0, 0, 0), kneeLocal, 0.22, 0.17, matLeg, 7);
-        segmentBetween(THREE, leg, kneeLocal, footLocal, 0.18, 0.08, matLeg, 7);
+        segmentBetween(THREE, leg, new THREE.Vector3(0, 0, 0), kneeLocal, 0.15, 0.125, matLeg, 6);
+        segmentBetween(THREE, leg, kneeLocal, footLocal, 0.13, 0.05, matLeg, 6);
 
         const socket = new THREE.Mesh(socketGeo, matBodyDark);
         socket.position.set(0, 0, 0);
