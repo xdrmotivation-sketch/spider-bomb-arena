@@ -3,7 +3,7 @@
 
    Mengimplementasikan core loop PRD v0.2:
    - 50 pemain (1 manusia + 49 bot) di arena 120x120 dengan rintangan tambahan
-   - 2 Bom Laba-laba memilih target bebas dari seluruh arena (BFS flow field + wall collision)
+   - 2 Bom Laba-laba mengevaluasi ulang pemain bebas terdekat di seluruh arena (BFS flow field + wall collision)
    - Attach -> fuse 5.0 dtk; setiap berhasil dilepas, fuse attach berikutnya turun 0.5 dtk (floor 1.0)
    - Mash untuk lepas (12 tap, min interval 60 ms); setelah lepas bom cooldown 1.5 dtk
     - Ledakan -> eliminasi; arena menyusut 2% setiap 5 eliminasi (min 40%)
@@ -30,7 +30,9 @@
     BOT_MAX_SPEED: 0.985,
 
     BOMB_COUNT: 2,
-    BOMB_SPEED: 8.3,              // 90% PLAYER_SPEED
+    BOMB_SPEED: 8.3,              // kecepatan awal, 90% PLAYER_SPEED
+    BOMB_SPEED_STEP: 0.5,         // kenaikan setelah berhasil dilepas
+    BOMB_MAX_SPEED_BONUS: 2.0,    // maksimum PLAYER_SPEED + 2
     BOMB_ACCEL: 25,
     BOMB_THROW_DISTANCE: 1.8,
     BOMB_THROW_DURATION: 0.24,
@@ -406,6 +408,7 @@
         fuse: cfg.FUSE_START,
         fuseMax: cfg.FUSE_START,
         nextFuse: cfg.FUSE_START,
+        speed: cfg.BOMB_SPEED,
         attachCount: 0,
         targetId: -1,
         cooldown: 0,
@@ -482,16 +485,19 @@
       p.nextWpAt = sim.time + 1.4 + sim.rng() * 2.8;
     }
 
-    function anyTargetFor(bomb) {
-      const candidates = [];
+    function nearestTargetFor(bomb) {
+      let best = -1, bestD = Infinity;
       for (let i = 0; i < sim.players.length; i++) {
         const p = sim.players[i];
         if (!p.alive || p.attachedBombId >= 0) continue;
-        candidates.push(p.id);
+        const dx = p.x - bomb.x, dz = p.z - bomb.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD - 1e-9 || (Math.abs(d2 - bestD) <= 1e-9 && p.id < best)) {
+          bestD = d2;
+          best = p.id;
+        }
       }
-      if (!candidates.length) return -1;
-      // Tidak ada radius pengejaran: target dipilih dari seluruh pemain bebas di map.
-      return candidates[Math.floor(sim.rng() * candidates.length)];
+      return best;
     }
 
     function attachBomb(bomb, target) {
@@ -533,6 +539,7 @@
       bomb.vz = bomb.launchDirZ * c.BOMB_THROW_DISTANCE / c.BOMB_THROW_DURATION;
       // Setiap pelepasan yang berhasil membuat ledakan berikutnya lebih cepat.
       bomb.nextFuse = Math.max(c.FUSE_MIN, bomb.nextFuse - c.FUSE_DECAY);
+      bomb.speed = Math.min(c.PLAYER_SPEED + c.BOMB_MAX_SPEED_BONUS, bomb.speed + c.BOMB_SPEED_STEP);
       player.attachedBombId = -1;
       player.mash = 0;
       sim.stats.detaches++;
@@ -706,15 +713,13 @@
 
         case 'hunt': {
           if (sim.time >= bomb.nextThink || bomb.targetId < 0) {
-            const current = bomb.targetId >= 0 ? sim.players[bomb.targetId] : null;
-            if (!current || !current.alive || current.attachedBombId >= 0) {
-              bomb.targetId = anyTargetFor(bomb);
-            }
+            // Re-target setiap 0.2 dtk agar pemain yang lebih dekat ikut dikejar.
+            bomb.targetId = nearestTargetFor(bomb);
             bomb.nextThink = sim.time + c.BOMB_THINK_INTERVAL;
           }
           const target = bomb.targetId >= 0 ? sim.players[bomb.targetId] : null;
           if (!target || !target.alive || target.attachedBombId >= 0) {
-            bomb.targetId = anyTargetFor(bomb);
+            bomb.targetId = nearestTargetFor(bomb);
             bomb.nextThink = sim.time + c.BOMB_THINK_INTERVAL;
             if (bomb.targetId < 0) break;
           }
@@ -728,7 +733,8 @@
             break;
           }
           const dir = bombDirection(bomb, tgt);
-          const spd = c.BOMB_SPEED * (sim.suddenDeath ? c.SUDDEN_SPEED_MULT : 1);
+          const maxSpd = c.PLAYER_SPEED + c.BOMB_MAX_SPEED_BONUS;
+          const spd = Math.min(maxSpd, bomb.speed * (sim.suddenDeath ? c.SUDDEN_SPEED_MULT : 1));
           const dvx = dir.x * spd - bomb.vx, dvz = dir.z * spd - bomb.vz;
           const dv = Math.hypot(dvx, dvz), maxDv = c.BOMB_ACCEL * dt;
           const k = dv > maxDv && dv > 1e-8 ? maxDv / dv : 1;

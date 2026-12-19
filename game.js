@@ -531,7 +531,8 @@
         u.rig.rotation.z = launch ? Math.sin(t * 42 + b) * 0.24 : 0;
       }
       if (u.legs) {
-        const cadence = state === 'hunt' ? 15 : (state === 'attached' ? 20 : 6);
+        const speedRatio = s && s.speed ? s.speed / GL.CFG.BOMB_SPEED : 1;
+        const cadence = state === 'hunt' ? 15 * speedRatio : (state === 'attached' ? 20 : 6);
         const stride = state === 'hunt' ? 0.24 : (state === 'attached' ? 0.13 : 0.08);
         for (let i = 0; i < u.legs.length; i++) {
           const leg = u.legs[i];
