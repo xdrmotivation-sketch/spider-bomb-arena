@@ -312,6 +312,7 @@
       shirtStyle: selectedLook.shirtStyle || 'hoodie',
       skin: selectedLook.skin != null ? selectedLook.skin : 0xffd7ae,
       faceShape: selectedLook.faceShape || 'normal',
+      hairStyle: selectedLook.hairStyle || ((selectedLook.gender === 'female' || selectedLook.female === true) ? 'long' : 'short'),
       pants: selectedLook.pants != null ? selectedLook.pants : 0x2b3145,
       hair: selectedLook.hair != null ? selectedLook.hair : 0x2b2118
     };
@@ -390,6 +391,7 @@
           pants: [0x2b3145, 0x3a2f3f, 0x2f3b34, 0x3a2f2f, 0x33415c][(i * 3 + 1) % 5],
           skin: [0xffd7ae, 0xf1c27d, 0xe0a370, 0xc68642, 0x8d5524][(i * 2) % 5],
           faceShape: i % 2 === 1 ? ['round', 'oval', 'beautiful'][i % 3] : ['strong', 'normal', 'ugly', 'handsome'][i % 4],
+          hairStyle: (i % 2 === 1 ? ['long', 'ponytail', 'bob', 'bondol'] : ['short', 'spiky', 'fringe', 'bondol'])[Math.floor(i / 2) % 4],
           hair: [0x2b2118, 0x3a2418, 0x1c1713, 0x4a3524, 0x5b4636][(i * 3) % 5]
         },
         // bot

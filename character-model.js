@@ -4,7 +4,7 @@
 
    Usage:
      const avatar = CharacterModel.create({
-        gender: 'male' | 'female', faceShape: 'normal', shirtStyle: 'hoodie',
+        gender: 'male' | 'female', faceShape: 'normal', shirtStyle: 'hoodie', hairStyle: 'short',
         shirt: 0x4fc3f7, pants: 0x2b3145, skin: 0xffd7ae, hair: 0x2b2118,
        shoes: 0xf1f5f9, accent: 0xffd166, detail: 'full' | 'map' | 'lite'
      });
@@ -68,6 +68,7 @@
     const lite = detail === 'lite';
     const faceShape = options.faceShape || (isFemale ? 'oval' : 'normal');
     const shirtStyle = options.shirtStyle || (isFemale ? 'jacket' : 'hoodie');
+    const hairStyle = options.hairStyle || (isFemale ? 'ponytail' : 'short');
 
     const shirt = options.shirt != null ? options.shirt : (isFemale ? 0xf472b6 : 0x4fc3f7);
     const skin = options.skin != null ? options.skin : 0xffd7ae;
@@ -199,31 +200,100 @@
     }
 
     // ---------------- hair ----------------
+    const hairTop = faceH / 2;
     let ponytail = null;
-    if (isFemale) {
-      addBox(head, 1.08, 0.3, 1.08, matHair, 0, 0.51, -0.02);
-      addBox(head, 1.05, 0.16, 0.26, matHair, 0, 0.4, 0.42);
-      addBox(head, 0.15, 0.72, 0.34, matHair, -0.545, 0.1, 0.1);
-      addBox(head, 0.15, 0.72, 0.34, matHair, 0.545, 0.1, 0.1);
-      addBox(head, 0.17, 0.5, 0.2, matHair, -0.46, 0.16, 0.4, { z: 0.06 });
-      addBox(head, 0.17, 0.5, 0.2, matHair, 0.46, 0.16, 0.4, { z: -0.06 });
-      addBox(head, 1.02, 0.82, 0.3, matHair, 0, -0.06, -0.48);
+
+    function addBondolHair() {
+      // bondol: botak total, tidak ada mesh rambut
+    }
+
+    function addPonytailHair() {
+      // kuncir ekor kuda (gaya bawaan perempuan)
+      addBox(head, faceW + 0.08, 0.30, faceDims[2] + 0.08, matHair, 0, hairTop + 0.01, -0.02);
+      addBox(head, faceW + 0.05, 0.16, 0.26, matHair, 0, hairTop - 0.10, faceZ - 0.08);
+      [-1, 1].forEach(function (s) {
+        addBox(head, 0.15, 0.72, 0.34, matHair, s * (faceW / 2 + 0.045), hairTop - 0.40, 0.1);
+        addBox(head, 0.17, 0.50, 0.20, matHair, s * (faceW / 2 - 0.04), hairTop - 0.34, faceZ - 0.10, { z: -s * 0.06 });
+      });
+      addBox(head, faceW + 0.02, 0.82, 0.30, matHair, 0, hairTop - 0.56, -faceZ + 0.02);
 
       ponytail = new THREE.Group();
-      ponytail.position.set(0, 0.3, -0.58);
+      ponytail.position.set(0, hairTop - 0.20, -faceZ - 0.08);
       head.add(ponytail);
       addBox(ponytail, 0.46, 0.12, 0.12, matAccent, 0, 0.02, -0.05, null, { shadow: false });
       addBox(ponytail, 0.42, 0.32, 0.34, matHair, 0, -0.14, -0.12);
-      addBox(ponytail, 0.34, 0.5, 0.3, matHair, 0, -0.48, -0.22, { x: 0.22 });
-      addBox(ponytail, 0.24, 0.42, 0.24, matHair, 0, -0.88, -0.3, { x: 0.12 });
+      addBox(ponytail, 0.34, 0.50, 0.30, matHair, 0, -0.48, -0.22, { x: 0.22 });
+      addBox(ponytail, 0.24, 0.42, 0.24, matHair, 0, -0.88, -0.30, { x: 0.12 });
+    }
+
+    if (isFemale) {
+      if (hairStyle === 'long') {
+        // rambut panjang: menutupi kepala, membingkai wajah, dan panjang ke belakang
+        addBox(head, faceW + 0.10, 0.28, faceDims[2] + 0.10, matHair, 0, hairTop + 0.02, -0.01);
+        addBox(head, faceW + 0.04, 0.20, 0.25, matHair, 0, hairTop - 0.09, faceZ - 0.065);
+        [-1, 1].forEach(function (s) {
+          addBox(head, 0.17, 0.40, 0.18, matHair, s * (faceW / 2 - 0.035), hairTop - 0.22, faceZ - 0.01);
+          addBox(head, 0.20, 1.34, 0.34, matHair, s * (faceW / 2 + 0.01), hairTop - 0.82, faceZ - 0.10);
+          if (full) {
+            addBox(head, 0.08, 1.05, 0.28, matHair, s * (faceW / 2 + 0.115), hairTop - 0.72, faceZ - 0.14, { z: -s * 0.03 });
+          }
+        });
+        addBox(head, faceW + 0.24, 1.62, 0.28, matHair, 0, hairTop - 0.83, -faceZ - 0.10);
+        if (full) {
+          addBox(head, faceW * 0.52, 1.28, 0.18, matHair, 0, hairTop - 0.72, -faceZ - 0.26);
+        }
+      } else if (hairStyle === 'bob') {
+        // bob: menutupi kepala dan sisi wajah sampai dagu
+        addBox(head, faceW + 0.10, 0.28, faceDims[2] + 0.10, matHair, 0, hairTop + 0.02, -0.01);
+        addBox(head, faceW + 0.02, 0.20, 0.25, matHair, 0, hairTop - 0.09, faceZ - 0.065);
+        [-1, 1].forEach(function (s) {
+          addBox(head, 0.20, 0.86, 0.44, matHair, s * (faceW / 2 + 0.015), hairTop - 0.52, 0.05);
+          if (full) {
+            addBox(head, 0.15, 0.34, 0.18, matHair, s * (faceW / 2 - 0.045), hairTop - 0.23, faceZ - 0.005, { z: -s * 0.05 });
+          }
+        });
+        addBox(head, faceW + 0.22, 0.98, 0.30, matHair, 0, hairTop - 0.51, -faceZ + 0.02);
+      } else if (hairStyle === 'bondol') {
+        addBondolHair();
+      } else {
+        addPonytailHair();
+      }
     } else {
-      addBox(head, 1.08, 0.28, 1.08, matHair, 0, 0.52, -0.01);
-      addBox(head, 1.04, 0.18, 0.24, matHair, 0, 0.38, 0.43);
-      addBox(head, 0.32, 0.28, 0.3, matHair, -0.24, 0.68, 0.08, { z: 0.32, x: -0.05 });
-      addBox(head, 0.28, 0.24, 0.28, matHair, 0.12, 0.72, 0.02, { z: -0.18 });
-      addBox(head, 0.22, 0.2, 0.24, matHair, 0.36, 0.62, 0.18, { z: -0.4 });
-      addBox(head, 0.09, 0.3, 0.3, matHair, -0.545, 0.2, 0.1);
-      addBox(head, 0.09, 0.3, 0.3, matHair, 0.545, 0.2, 0.1);
+      if (hairStyle === 'spiky') {
+        // jabrik: poni pendek dengan jambul runcing
+        addBox(head, faceW + 0.06, 0.22, faceDims[2] + 0.06, matHair, 0, hairTop - 0.02, -0.01);
+        addBox(head, faceW + 0.02, 0.12, 0.20, matHair, 0, hairTop - 0.11, faceZ - 0.07);
+        [-1, 1].forEach(function (s) {
+          addBox(head, 0.08, 0.28, 0.28, matHair, s * (faceW / 2 + 0.035), hairTop - 0.32, 0.08);
+        });
+        addBox(head, 0.26, 0.38, 0.28, matHair, 0, hairTop + 0.13, 0.02, { x: 0.08 });
+        addBox(head, 0.22, 0.36, 0.24, matHair, -0.34 * faceW, hairTop + 0.08, -0.04, { z: 0.42, x: -0.08 });
+        addBox(head, 0.22, 0.34, 0.24, matHair, 0.34 * faceW, hairTop + 0.09, 0.0, { z: -0.42, x: 0.06 });
+        addBox(head, 0.22, 0.30, 0.22, matHair, 0.08 * faceW, hairTop + 0.07, faceZ - 0.14, { x: 0.46, z: -0.16 });
+        addBox(head, 0.24, 0.30, 0.24, matHair, -0.08 * faceW, hairTop + 0.07, -faceZ + 0.11, { x: -0.46, z: 0.18 });
+      } else if (hairStyle === 'fringe') {
+        // poni: rambut depan turun menutupi dahi
+        addBox(head, faceW + 0.08, 0.28, faceDims[2] + 0.08, matHair, 0, hairTop + 0.02, -0.01);
+        addBox(head, faceW + 0.03, 0.42, 0.12, matHair, 0, hairTop - 0.30, -faceZ - 0.01);
+        [-1, 1].forEach(function (s) {
+          addBox(head, 0.10, 0.42, 0.34, matHair, s * (faceW / 2 + 0.045), hairTop - 0.31, 0.08);
+        });
+        addBox(head, faceW + 0.02, 0.24, 0.22, matHair, 0, hairTop - 0.13, faceZ - 0.04);
+        addBox(head, 0.36, 0.24, 0.20, matHair, -0.20 * faceW, hairTop - 0.155, faceZ - 0.005, { z: -0.16 });
+        addBox(head, 0.28, 0.21, 0.18, matHair, 0.22 * faceW, hairTop - 0.14, faceZ - 0.005, { z: 0.18 });
+      } else if (hairStyle === 'bondol') {
+        addBondolHair();
+      } else {
+        // pendek: gaya bawaan laki-laki
+        addBox(head, faceW + 0.08, 0.28, faceDims[2] + 0.08, matHair, 0, hairTop + 0.02, -0.01);
+        addBox(head, faceW + 0.04, 0.18, 0.24, matHair, 0, hairTop - 0.12, faceZ - 0.07);
+        addBox(head, 0.32, 0.28, 0.30, matHair, -0.24 * faceW, hairTop + 0.18, 0.08, { z: 0.32, x: -0.05 });
+        addBox(head, 0.28, 0.24, 0.28, matHair, 0.12 * faceW, hairTop + 0.22, 0.02, { z: -0.18 });
+        addBox(head, 0.22, 0.20, 0.24, matHair, 0.36 * faceW, hairTop + 0.12, 0.18, { z: -0.4 });
+        [-1, 1].forEach(function (s) {
+          addBox(head, 0.09, 0.30, 0.30, matHair, s * (faceW / 2 + 0.045), hairTop - 0.30, 0.10);
+        });
+      }
     }
 
     // ---------------- arms ----------------
@@ -267,6 +337,7 @@
       legL: legL,
       legR: legR,
       ponytail: ponytail,
+      hairStyle: hairStyle,
       gender: isFemale ? 'female' : 'male'
     };
     return g;

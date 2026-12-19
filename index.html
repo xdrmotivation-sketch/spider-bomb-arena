@@ -155,7 +155,7 @@
     font-size: 10.5px; font-weight: 800; backdrop-filter: blur(6px); pointer-events: none;
   }
   .preview-hint { position: absolute; right: 10px; bottom: 12px; z-index: 2; color: rgba(203,213,225,.62); font-size: 9.5px; font-weight: 700; letter-spacing: .4px; pointer-events: none; }
-  .preview-facts { display: grid; grid-template-columns: .9fr 1.25fr .95fr; gap: 6px; }
+  .preview-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .preview-fact { min-width: 0; padding: 7px 8px; border-radius: 10px; background: rgba(148,163,184,.08); border: 1px solid rgba(148,163,184,.13); }
   .preview-fact > span { display: block; font-size: 8.5px; font-weight: 800; letter-spacing: 1px; color: var(--dim); text-transform: uppercase; }
   .preview-fact b { display: flex; align-items: center; gap: 5px; margin-top: 2px; font-size: 10px; color: #e4edf9; white-space: nowrap; overflow: hidden; }
@@ -548,10 +548,11 @@
         <div class="character-builder-head"><b>Costume karakter</b><span id="custom-gender-label">Laki-laki</span></div>
         <div class="custom-row"><div class="custom-label">Jenis kelamin</div><div class="choice-list" id="custom-gender-options"></div></div>
         <div class="custom-row"><div class="custom-label">Bentuk muka</div><div class="choice-list" id="custom-face-options"></div></div>
+        <div class="custom-row"><div class="custom-label">Gaya rambut</div><div class="choice-list" id="custom-hair-options"></div></div>
         <div class="custom-row"><div class="custom-label">Model baju</div><div class="choice-list" id="custom-shirt-options"></div></div>
         <div class="custom-row"><div class="custom-label">Warna baju</div><div class="choice-list" id="custom-shirt-colors"></div></div>
         <div class="custom-row"><div class="custom-label">Warna kulit</div><div class="choice-list" id="custom-skin-colors"></div></div>
-        <div class="custom-summary" id="custom-summary">Laki-laki · muka biasa · hoodie biru · kulit putih</div>
+        <div class="custom-summary" id="custom-summary">Laki-laki · muka biasa · rambut pendek · hoodie biru · kulit putih</div>
       </div>
       <div class="solo-options">
         <label class="field-label" for="bot-count">Mode solo · pilih jumlah bot</label>
@@ -594,6 +595,7 @@
     </div>
     <div class="preview-facts">
       <div class="preview-fact"><span>Muka</span><b><span id="pf-face">Biasa</span></b></div>
+      <div class="preview-fact"><span>Rambut</span><b><span id="pf-hair">Pendek</span></b></div>
       <div class="preview-fact"><span>Baju</span><b><i class="sw" id="pf-shirt-sw"></i><span id="pf-shirt">Hoodie · Biru</span></b></div>
       <div class="preview-fact"><span>Kulit</span><b><i class="sw" id="pf-skin-sw"></i><span id="pf-skin">Putih</span></b></div>
     </div>
@@ -617,7 +619,7 @@
       </div>
       <div class="lobby-count"><b id="lobby-n">1</b><span> / 50</span><small>pemain · tanpa bot</small></div>
     </div>
-    <div class="lobby-character-summary" id="lobby-character-summary">Karakter kamu: laki-laki · muka biasa · hoodie biru · kulit putih</div>
+    <div class="lobby-character-summary" id="lobby-character-summary">Karakter kamu: laki-laki · muka biasa · rambut pendek · hoodie biru · kulit putih</div>
     <div class="lobby-grid" id="lobby-list"></div>
     <div class="lobby-foot">
       <div class="lobby-status" id="lobby-status">Menyiapkan room…</div>
