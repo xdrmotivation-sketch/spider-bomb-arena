@@ -506,7 +506,7 @@
     if (!preview.scene) return;
     if (preview.model) preview.scene.remove(preview.model);
     const model = createPreviewModel();
-    model.position.y = 0.05;
+    model.position.y = 0.045;
     model.rotation.y = preview.yaw;
     preview.model = model;
     preview.scene.add(model);
@@ -542,42 +542,42 @@
     }
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(25, 1, 0.1, 80);
-    camera.position.set(0, 3.75, 13.2);
-    camera.lookAt(0, 2.48, 0);
+    camera.position.set(0, 3.08, 10.82);
+    camera.lookAt(0, 2.03, 0);
 
     scene.add(new THREE.HemisphereLight(0xd8eaff, 0x182338, 0.9));
     const keyLight = new THREE.DirectionalLight(0xfff2df, 1.12);
-    keyLight.position.set(-4.5, 9, 7.5);
+    keyLight.position.set(-3.7, 7.4, 6.15);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.left = -5; keyLight.shadow.camera.right = 5;
-    keyLight.shadow.camera.top = 7; keyLight.shadow.camera.bottom = -2;
-    keyLight.shadow.camera.near = 0.5; keyLight.shadow.camera.far = 28;
+    keyLight.shadow.camera.left = -4.1; keyLight.shadow.camera.right = 4.1;
+    keyLight.shadow.camera.top = 5.7; keyLight.shadow.camera.bottom = -1.6;
+    keyLight.shadow.camera.near = 0.5; keyLight.shadow.camera.far = 23;
     keyLight.shadow.bias = -0.0008;
     scene.add(keyLight);
     const rimLight = new THREE.DirectionalLight(0x5fd0f5, 0.85);
-    rimLight.position.set(5, 5, -4.5);
+    rimLight.position.set(4.1, 4.1, -3.7);
     scene.add(rimLight);
-    const warmLight = new THREE.PointLight(0xff9a5c, 0.55, 18);
-    warmLight.position.set(-5, 2.4, 5);
+    const warmLight = new THREE.PointLight(0xff9a5c, 0.55, 15);
+    warmLight.position.set(-4.1, 2, 4.1);
     scene.add(warmLight);
 
     const base = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.2, 2.42, 0.24, 56),
+      new THREE.CylinderGeometry(1.8, 1.98, 0.2, 56),
       new THREE.MeshStandardMaterial({ color: 0x152238, roughness: 0.62, metalness: 0.28 })
     );
-    base.position.y = -0.12; base.receiveShadow = true; scene.add(base);
+    base.position.y = -0.1; base.receiveShadow = true; scene.add(base);
     const cap = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.0, 2.12, 0.07, 56),
+      new THREE.CylinderGeometry(1.64, 1.74, 0.06, 56),
       new THREE.MeshStandardMaterial({ color: 0x213653, roughness: 0.54, metalness: 0.24 })
     );
-    cap.position.y = 0.015; cap.receiveShadow = true; scene.add(cap);
+    cap.position.y = 0.012; cap.receiveShadow = true; scene.add(cap);
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x5fd0f5, transparent: true, opacity: 0.62, side: THREE.DoubleSide, depthWrite: false });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(2.28, 2.4, 72), ringMat);
-    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; scene.add(ring);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.87, 1.97, 72), ringMat);
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.008; scene.add(ring);
     const glowMat = new THREE.MeshBasicMaterial({ color: 0x5fd0f5, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false });
-    const glow = new THREE.Mesh(new THREE.RingGeometry(2.46, 2.72, 72), glowMat);
-    glow.rotation.x = -Math.PI / 2; glow.position.y = 0.008; scene.add(glow);
+    const glow = new THREE.Mesh(new THREE.RingGeometry(2.02, 2.23, 72), glowMat);
+    glow.rotation.x = -Math.PI / 2; glow.position.y = 0.006; scene.add(glow);
 
     preview.scene = scene; preview.camera = camera;
     preview.ring = ring; preview.ringMat = ringMat; preview.glowMat = glowMat;

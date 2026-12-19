@@ -92,30 +92,28 @@
     const matGlint = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
     // ---------------- proportions ----------------
-    const torsoW = 2.0;
+    const torsoW = isFemale ? 1.28 : 1.5;
     const torsoH = 1.5;
-    const torsoD = 1.0;
+    const torsoD = isFemale ? 0.76 : 0.8;
     const hipY = 1.31;
     const torsoCenter = hipY + torsoH / 2;     // 2.06
     const torsoTop = hipY + torsoH;            // 2.81
 
-    const armW = 0.22;
-    const armD = 0.56;
+    const armW = isFemale ? 0.34 : 0.4;
+    const armD = isFemale ? 0.48 : 0.52;
     const armLen = 1.12;
     const shoulderY = torsoTop - 0.16;
-    const shoulderX = torsoW / 2 + armW / 2 + 0.03;
+    const shoulderX = torsoW / 2 + armW / 2 + 0.02;
 
-    const legW = 0.50;
-    const legD = 0.65;
-    const hipX = 0.96;
+    const legW = isFemale ? 0.44 : 0.48;
+    const legD = isFemale ? 0.58 : 0.6;
+    const hipX = isFemale ? 0.3 : 0.34;
     const legLen = 1.05;
 
     // ---------------- root / rig ----------------
     const g = new THREE.Group();
     const rig = new THREE.Group();
     g.add(rig);
-    // Prototipe dasar tingginya sekitar 4.1 unit; skala vertikal ini menjadikannya 5 unit.
-    g.scale.set(1, 1.22, 1);
 
     // ---------------- torso / outfit ----------------
     addBox(rig, torsoW, torsoH, torsoD, matShirt, 0, torsoCenter, 0);
