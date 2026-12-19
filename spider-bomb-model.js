@@ -113,7 +113,7 @@
     // ---------------- materials ----------------
     const matBody = new THREE.MeshStandardMaterial({ color: 0x252834, roughness: 0.34, metalness: 0.55 });
     const matBodyDark = new THREE.MeshStandardMaterial({ color: 0x13151c, roughness: 0.6, metalness: 0.35 });
-    const matLeg = new THREE.MeshStandardMaterial({ color: 0x2f3444, roughness: 0.42, metalness: 0.42, flatShading: true });
+    const matLeg = new THREE.MeshStandardMaterial({ color: 0x7186a6, roughness: 0.38, metalness: 0.48, flatShading: true, emissive: 0x101827, emissiveIntensity: 0.5 });
     const matJoint = new THREE.MeshStandardMaterial({ color: 0xff6a3d, roughness: 0.35, metalness: 0.25, emissive: 0x8c2008, emissiveIntensity: 0.55 });
     const matBand = new THREE.MeshStandardMaterial({ color: 0xff4433, roughness: 0.35, metalness: 0.25, emissive: 0xd42412, emissiveIntensity: 0.85 });
     const matGold = new THREE.MeshStandardMaterial({ color: 0xffc247, roughness: 0.4, metalness: 0.3, emissive: 0x8a4a00, emissiveIntensity: 0.6 });
@@ -288,9 +288,10 @@
     const KNEE_SWEEP = [-8, -3, 2, 8];
     const FOOT_SWEEP = [-18, -8, 4, 16];
 
-    const jointGeo = new THREE.IcosahedronGeometry(0.20, 0);
-    const socketGeo = new THREE.IcosahedronGeometry(0.18, 0);
-    const footGeo = new THREE.SphereGeometry(0.10, 6, 4);
+    const jointGeo = new THREE.IcosahedronGeometry(0.25, 0);
+    const socketGeo = new THREE.IcosahedronGeometry(0.22, 0);
+    const footGeo = new THREE.SphereGeometry(0.16, 8, 5);
+    const legs = [];
 
     function polar(side, deg, radius, y) {
       const a = deg * DEG;
@@ -302,22 +303,30 @@
         const root = polar(side, THETA[i] + KNEE_SWEEP[i] * 0.25, 1.22, BODY_Y - 0.23);
         const knee = polar(side, THETA[i] + KNEE_SWEEP[i], KNEE_R[i], KNEE_Y[i]);
         const foot = polar(side, THETA[i] + FOOT_SWEEP[i], FOOT_R[i], 0.10);
+        const leg = new THREE.Group();
+        leg.position.copy(root);
+        leg.userData.stepPhase = i * Math.PI * 0.5 + (side < 0 ? Math.PI : 0);
+        leg.userData.side = side;
+        rig.add(leg);
 
-        segmentBetween(THREE, rig, root, knee, 0.15, 0.125, matLeg, 6);
-        segmentBetween(THREE, rig, knee, foot, 0.13, 0.05, matLeg, 6);
+        const kneeLocal = knee.clone().sub(root);
+        const footLocal = foot.clone().sub(root);
+        segmentBetween(THREE, leg, new THREE.Vector3(0, 0, 0), kneeLocal, 0.22, 0.17, matLeg, 7);
+        segmentBetween(THREE, leg, kneeLocal, footLocal, 0.18, 0.08, matLeg, 7);
 
         const socket = new THREE.Mesh(socketGeo, matBodyDark);
-        socket.position.copy(root);
-        rig.add(socket);
+        socket.position.set(0, 0, 0);
+        leg.add(socket);
 
         const joint = new THREE.Mesh(jointGeo, matJoint);
-        joint.position.copy(knee);
+        joint.position.copy(kneeLocal);
         joint.rotation.set(i * 0.9 + side, i * 0.5, side * 0.6);
-        rig.add(joint);
+        leg.add(joint);
 
         const footCap = new THREE.Mesh(footGeo, matLeg);
-        footCap.position.copy(foot);
-        rig.add(footCap);
+        footCap.position.copy(footLocal);
+        leg.add(footCap);
+        legs.push(leg);
       }
     });
 
@@ -338,6 +347,7 @@
       eyeMat: matEye,
       jointMat: matJoint,
       timer: timerInfo,
+      legs: legs,
       bodyY: BODY_Y
     };
     return g;

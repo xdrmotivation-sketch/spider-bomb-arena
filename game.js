@@ -498,7 +498,7 @@
       vis.scaleVis += (1 - vis.scaleVis) * Math.min(1, dt * 9);
       const sc = vis.scaleVis;
       g.visible = true;
-    g.scale.setScalar(sc * 1.05);
+       g.scale.setScalar(sc * 1.05);
       const smooth = 1 - Math.exp(-Math.max(0, dt) * 25);
       g.position.x += (x - g.position.x) * smooth;
       g.position.z += (z - g.position.z) * smooth;
@@ -529,6 +529,19 @@
         const launch = s && state === 'cooldown' && s.launchT > 0;
         u.rig.position.y = (launch ? s.launchHeight : 0) + Math.abs(Math.sin(t * 2.2 + b * 1.7)) * bob + (state === 'hunt' ? Math.abs(Math.sin(t * 9 + b)) * hop : 0);
         u.rig.rotation.z = launch ? Math.sin(t * 42 + b) * 0.24 : 0;
+      }
+      if (u.legs) {
+        const cadence = state === 'hunt' ? 15 : (state === 'attached' ? 20 : 6);
+        const stride = state === 'hunt' ? 0.24 : (state === 'attached' ? 0.13 : 0.08);
+        for (let i = 0; i < u.legs.length; i++) {
+          const leg = u.legs[i];
+          const phase = t * cadence + leg.userData.stepPhase + b * 0.7;
+          const step = Math.sin(phase);
+          const lift = Math.max(0, step);
+          leg.rotation.y = step * stride * leg.userData.side;
+          leg.rotation.x = lift * (state === 'hunt' ? 0.18 : 0.10);
+          leg.rotation.z = Math.sin(phase + Math.PI * 0.5) * 0.045 * leg.userData.side;
+        }
       }
 
       const pulse = 0.75 + 0.25 * Math.sin(t * pulseRate + b * 2.4);
