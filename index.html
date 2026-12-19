@@ -86,8 +86,15 @@
     position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
     padding: 22px; overflow-y: auto;
   }
-  #menu { justify-content: flex-start; padding-left: clamp(18px, 5vw, 84px); background: linear-gradient(90deg, rgba(5,8,14,.86) 0%, rgba(5,8,14,.55) 42%, rgba(5,8,14,.05) 72%); }
-  .menu-wrap { width: min(470px, 100%); display: flex; flex-direction: column; gap: 16px; padding: 10px 0; }
+  #menu {
+    justify-content: center; align-items: flex-start; padding: clamp(14px, 3vh, 30px) clamp(16px, 4vw, 56px);
+    background: linear-gradient(90deg, rgba(5,8,14,.9) 0%, rgba(5,8,14,.68) 45%, rgba(5,8,14,.12) 100%);
+  }
+  .menu-layout {
+    width: min(980px, 100%); margin: auto 0; display: grid; align-items: start; justify-content: center;
+    grid-template-columns: minmax(0, 470px) minmax(290px, 360px); gap: clamp(18px, 3.2vw, 46px);
+  }
+  .menu-wrap { width: 100%; display: flex; flex-direction: column; gap: 16px; padding: 0; }
   .brand h1 {
     margin: 8px 0 10px; font-size: clamp(38px, 4.6vw, 64px); line-height: .95; font-weight: 900; letter-spacing: -1px;
     background: linear-gradient(180deg, #ffffff 0%, #cfe6ff 55%, #7cc8f5 100%);
@@ -111,6 +118,50 @@
   .color-btn { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.22); cursor: pointer; box-shadow: inset 0 -3px 0 rgba(0,0,0,.18); }
   .color-btn.active { border-color: #fff; box-shadow: 0 0 0 2px var(--cyan), inset 0 -3px 0 rgba(0,0,0,.18); }
   .custom-summary, .lobby-character-summary { font-size: 11px; color: var(--muted); line-height: 1.4; }
+
+  /* ---------------- preview karakter 3D ---------------- */
+  .preview-card {
+    position: sticky; top: clamp(12px, 4vh, 28px); align-self: start; margin-top: clamp(6px, 5vh, 52px);
+    padding: 14px; display: flex; flex-direction: column; gap: 10px; overflow: hidden;
+    background: linear-gradient(180deg, rgba(12,18,30,.92), rgba(7,11,19,.94));
+    border-color: rgba(95,208,245,.28);
+    box-shadow: 0 24px 60px rgba(0,0,0,.5), 0 0 44px rgba(95,208,245,.08);
+  }
+  .preview-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .preview-head > div { min-width: 0; }
+  .preview-head b { display: block; margin-top: 3px; font-size: 14px; color: #f1f6ff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .preview-live {
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 999px; flex: none;
+    border: 1px solid rgba(126,231,135,.35); background: rgba(126,231,135,.1); color: #9ff2ac;
+    font-size: 9px; font-weight: 900; letter-spacing: 1.2px;
+  }
+  .preview-live i { width: 6px; height: 6px; border-radius: 50%; background: #7ee787; box-shadow: 0 0 8px rgba(126,231,135,.9); animation: previewPulse 1.8s ease-in-out infinite; }
+  @keyframes previewPulse { 50% { opacity: .35; } }
+  .preview-stage {
+    position: relative; width: 100%; aspect-ratio: 1 / 1.08; min-height: 250px; overflow: hidden;
+    border-radius: 16px; border: 1px solid rgba(148,163,184,.18);
+    background: radial-gradient(ellipse at 50% 64%, #22395a 0%, #121f35 42%, #080d18 78%, #05080e 100%);
+  }
+  .preview-stage::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse at 50% 33%, rgba(95,208,245,.16), transparent 55%);
+  }
+  #preview-canvas { position: relative; z-index: 1; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #preview-canvas:active { cursor: grabbing; }
+  .preview-loading { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; text-align: center; padding: 16px; color: var(--muted); font-size: 12px; }
+  .preview-chip {
+    position: absolute; left: 10px; bottom: 10px; z-index: 2; padding: 5px 9px; border-radius: 9px;
+    background: rgba(5,9,16,.78); border: 1px solid rgba(95,208,245,.28); color: #d9f1ff;
+    font-size: 10.5px; font-weight: 800; backdrop-filter: blur(6px); pointer-events: none;
+  }
+  .preview-hint { position: absolute; right: 10px; bottom: 12px; z-index: 2; color: rgba(203,213,225,.62); font-size: 9.5px; font-weight: 700; letter-spacing: .4px; pointer-events: none; }
+  .preview-facts { display: grid; grid-template-columns: .9fr 1.25fr .95fr; gap: 6px; }
+  .preview-fact { min-width: 0; padding: 7px 8px; border-radius: 10px; background: rgba(148,163,184,.08); border: 1px solid rgba(148,163,184,.13); }
+  .preview-fact > span { display: block; font-size: 8.5px; font-weight: 800; letter-spacing: 1px; color: var(--dim); text-transform: uppercase; }
+  .preview-fact b { display: flex; align-items: center; gap: 5px; margin-top: 2px; font-size: 10px; color: #e4edf9; white-space: nowrap; overflow: hidden; }
+  .preview-fact b > span { overflow: hidden; text-overflow: ellipsis; }
+  .preview-fact .sw { width: 9px; height: 9px; border-radius: 50%; flex: none; border: 1px solid rgba(255,255,255,.35); }
+  .preview-note { margin: 0; font-size: 10.5px; color: var(--dim); line-height: 1.4; }
   .menu-actions { display: grid; grid-template-columns: 1fr; gap: 10px; }
   .menu-actions .btn.primary { font-size: 18px; padding: 16px 20px; border-radius: 16px; }
   .solo-options { display: flex; flex-direction: column; gap: 8px; }
@@ -364,7 +415,22 @@
 
   @media (max-width: 860px) {
     .how { display: none; }
-    #menu { justify-content: center; padding: 16px; background: rgba(5,8,14,.62); }
+    #menu { align-items: flex-start; padding: 10px 10px max(16px, env(safe-area-inset-bottom)); background: rgba(5,8,14,.76); }
+    .menu-layout { display: flex; flex-direction: column; gap: 12px; width: min(470px, 100%); margin: auto 0; }
+    .preview-card {
+      order: -1; position: sticky; top: 6px; z-index: 6; width: 100%; margin-top: 0; padding: 8px 10px 9px;
+      gap: 7px; border-radius: 16px; background: rgba(8,12,21,.95);
+      box-shadow: 0 14px 34px rgba(0,0,0,.55), 0 0 0 1px rgba(95,208,245,.12);
+    }
+    .preview-head .eyebrow { font-size: 8.5px; letter-spacing: 1.6px; }
+    .preview-head > div { display: flex; align-items: baseline; white-space: nowrap; }
+    .preview-head b { display: inline; margin: 0 0 0 6px; font-size: 11.5px; }
+    .preview-live { padding: 3px 7px; font-size: 8px; }
+    .preview-stage { height: clamp(148px, 23vh, 188px); min-height: 0; aspect-ratio: auto; border-radius: 12px; }
+    .preview-chip { left: 8px; bottom: 8px; padding: 4px 7px; font-size: 9.5px; }
+    .preview-hint, .preview-facts, .preview-note { display: none; }
+    .brand h1 { margin: 6px 0 8px; }
+    .tagline { font-size: 13.5px; }
     .hud-sub { display: none; }
     .hud-box { min-width: 0; padding: 7px 11px; }
     .hud-big { font-size: 23px; }
@@ -468,6 +534,7 @@
 
 <!-- ================= MENU ================= -->
 <div id="menu" class="screen">
+  <div class="menu-layout">
   <div class="menu-wrap">
     <div class="brand">
       <div class="eyebrow">Elimination Survival · Jumlah Bot Bisa Dipilih · 1 Pemenang</div>
@@ -513,6 +580,25 @@
       <div class="how-item"><b>3 · Lepas</b><span>Tepuk Spasi / tombol MASH ±12× cepat. Bom lalu cooldown 1.5 dtk.</span></div>
       <div class="how-item"><b>4 · Menang</b><span>Pemain terakhir yang bertahan. Setiap 5 eliminasi, arena menyusut 2%.</span></div>
     </div>
+  </div>
+  <aside id="character-preview" class="card preview-card" aria-label="Preview karakter 3D">
+    <div class="preview-head">
+      <div><div class="eyebrow">Preview Karakter</div><b id="preview-title">Laki-laki · Muka Biasa</b></div>
+      <span class="preview-live"><i></i>LIVE</span>
+    </div>
+    <div class="preview-stage" id="preview-stage">
+      <canvas id="preview-canvas" aria-label="Model 3D karakter pilihanmu"></canvas>
+      <div class="preview-loading" id="preview-loading">Menyiapkan preview 3D…</div>
+      <div class="preview-chip" id="preview-chip">Hoodie · Biru</div>
+      <div class="preview-hint">Geser untuk memutar</div>
+    </div>
+    <div class="preview-facts">
+      <div class="preview-fact"><span>Muka</span><b><span id="pf-face">Biasa</span></b></div>
+      <div class="preview-fact"><span>Baju</span><b><i class="sw" id="pf-shirt-sw"></i><span id="pf-shirt">Hoodie · Biru</span></b></div>
+      <div class="preview-fact"><span>Kulit</span><b><i class="sw" id="pf-skin-sw"></i><span id="pf-skin">Putih</span></b></div>
+    </div>
+    <div class="preview-note">Model 3D yang sama dengan karakter di arena. Pilihan tersimpan otomatis.</div>
+  </aside>
   </div>
 </div>
 

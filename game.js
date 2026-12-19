@@ -480,6 +480,175 @@
     }
     scene.add(replacement);
     avatars[0] = replacement;
+    refreshPreviewCharacter();
+  }
+
+  // ---------- preview karakter 3D di menu ----------
+  const preview = {
+    renderer: null, scene: null, camera: null, model: null, stage: null, canvas: null,
+    ring: null, ringMat: null, glowMat: null, w: 0, h: 0,
+    yaw: 0.32, spin: 0, dragging: false, pointerId: null, lastX: 0, lastMoveT: 0,
+    idleSince: -2000, animT: 0
+  };
+
+  function createPreviewModel() {
+    const look = lookOf(0);
+    return CharacterModel.create({
+      gender: look.female ? 'female' : 'male',
+      faceShape: look.faceShape,
+      shirtStyle: look.shirtStyle,
+      shirt: look.shirt, pants: look.pants, skin: look.skin, hair: look.hair,
+      shoes: 0xf1f5f9, accent: 0xffd166, detail: 'full'
+    });
+  }
+
+  function refreshPreviewCharacter() {
+    if (!preview.scene) return;
+    if (preview.model) preview.scene.remove(preview.model);
+    const model = createPreviewModel();
+    model.position.y = 0.05;
+    model.rotation.y = preview.yaw;
+    preview.model = model;
+    preview.scene.add(model);
+    preview.idleSince = performance.now() - 2000;
+  }
+
+  function updatePreviewRenderSize() {
+    if (!preview.renderer || !preview.stage) return;
+    const w = Math.max(1, Math.floor(preview.stage.clientWidth));
+    const h = Math.max(1, Math.floor(preview.stage.clientHeight));
+    if (w === preview.w && h === preview.h) return;
+    preview.w = w; preview.h = h;
+    preview.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    preview.renderer.setSize(w, h, false);
+    preview.camera.aspect = w / h;
+    preview.camera.updateProjectionMatrix();
+  }
+
+  function initCharacterPreview() {
+    if (preview.renderer) return true;
+    const canvas = $('preview-canvas'), stage = $('preview-stage'), loading = $('preview-loading');
+    if (!canvas || !stage) return false;
+    preview.canvas = canvas; preview.stage = stage;
+    try {
+      const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true, powerPreference: 'default' });
+      renderer.setClearColor(0x000000, 0);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      preview.renderer = renderer;
+    } catch (err) {
+      if (loading) loading.textContent = 'Preview 3D tidak tersedia di perangkat ini.';
+      return false;
+    }
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(25, 1, 0.1, 80);
+    camera.position.set(0, 3.75, 13.2);
+    camera.lookAt(0, 2.48, 0);
+
+    scene.add(new THREE.HemisphereLight(0xd8eaff, 0x182338, 0.9));
+    const keyLight = new THREE.DirectionalLight(0xfff2df, 1.12);
+    keyLight.position.set(-4.5, 9, 7.5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.left = -5; keyLight.shadow.camera.right = 5;
+    keyLight.shadow.camera.top = 7; keyLight.shadow.camera.bottom = -2;
+    keyLight.shadow.camera.near = 0.5; keyLight.shadow.camera.far = 28;
+    keyLight.shadow.bias = -0.0008;
+    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x5fd0f5, 0.85);
+    rimLight.position.set(5, 5, -4.5);
+    scene.add(rimLight);
+    const warmLight = new THREE.PointLight(0xff9a5c, 0.55, 18);
+    warmLight.position.set(-5, 2.4, 5);
+    scene.add(warmLight);
+
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.2, 2.42, 0.24, 56),
+      new THREE.MeshStandardMaterial({ color: 0x152238, roughness: 0.62, metalness: 0.28 })
+    );
+    base.position.y = -0.12; base.receiveShadow = true; scene.add(base);
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.0, 2.12, 0.07, 56),
+      new THREE.MeshStandardMaterial({ color: 0x213653, roughness: 0.54, metalness: 0.24 })
+    );
+    cap.position.y = 0.015; cap.receiveShadow = true; scene.add(cap);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x5fd0f5, transparent: true, opacity: 0.62, side: THREE.DoubleSide, depthWrite: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(2.28, 2.4, 72), ringMat);
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; scene.add(ring);
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0x5fd0f5, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false });
+    const glow = new THREE.Mesh(new THREE.RingGeometry(2.46, 2.72, 72), glowMat);
+    glow.rotation.x = -Math.PI / 2; glow.position.y = 0.008; scene.add(glow);
+
+    preview.scene = scene; preview.camera = camera;
+    preview.ring = ring; preview.ringMat = ringMat; preview.glowMat = glowMat;
+
+    canvas.addEventListener('pointerdown', function (e) {
+      preview.dragging = true; preview.pointerId = e.pointerId;
+      preview.lastX = e.clientX; preview.lastMoveT = performance.now();
+      preview.spin = 0; preview.idleSince = 0;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    canvas.addEventListener('pointermove', function (e) {
+      if (!preview.dragging || e.pointerId !== preview.pointerId) return;
+      const now = performance.now();
+      const dx = e.clientX - preview.lastX;
+      const dtm = Math.max(8, now - preview.lastMoveT) / 1000;
+      preview.lastX = e.clientX; preview.lastMoveT = now;
+      preview.yaw += dx * 0.012;
+      preview.spin = clamp((dx * 0.012) / dtm, -8, 8);
+      preview.idleSince = 0;
+    });
+    function endPreviewDrag(e) {
+      if (e.pointerId !== preview.pointerId) return;
+      preview.dragging = false; preview.pointerId = null;
+      preview.idleSince = performance.now();
+      try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
+    }
+    canvas.addEventListener('pointerup', endPreviewDrag);
+    canvas.addEventListener('pointercancel', endPreviewDrag);
+    canvas.addEventListener('lostpointercapture', endPreviewDrag);
+    canvas.addEventListener('wheel', function (e) { e.preventDefault(); }, { passive: false });
+
+    if (loading) loading.classList.add('hidden');
+    refreshPreviewCharacter();
+    updatePreviewRenderSize();
+    return true;
+  }
+
+  function updateCharacterPreview(dt, t) {
+    if (!preview.renderer || !preview.model) return;
+    updatePreviewRenderSize();
+    if (!preview.dragging) {
+      preview.yaw += preview.spin * dt;
+      preview.spin *= Math.exp(-dt * 3.2);
+      if (Math.abs(preview.spin) < 0.015) preview.spin = 0;
+      if (preview.idleSince && performance.now() - preview.idleSince > 1600) {
+        const target = Math.sin(t * 0.62) * 0.42;
+        const diff = Math.atan2(Math.sin(target - preview.yaw), Math.cos(target - preview.yaw));
+        preview.yaw += diff * Math.min(1, dt * 2.6);
+      }
+    }
+    const model = preview.model, u = model.userData;
+    model.rotation.y = preview.yaw;
+    preview.animT += dt;
+    const a = preview.animT;
+    u.rig.position.y = Math.sin(a * 1.9) * 0.018;
+    u.rig.rotation.z = Math.sin(a * 0.9) * 0.012;
+    u.head.rotation.y = Math.sin(a * 0.75) * 0.07;
+    u.head.rotation.x = Math.sin(a * 0.6 + 0.8) * 0.022;
+    if (u.armL && u.armR) {
+      u.armL.rotation.x = Math.sin(a * 1.2) * 0.04;
+      u.armL.rotation.z = -0.05 - Math.sin(a * 1.7) * 0.025;
+      u.armR.rotation.x = -Math.sin(a * 1.2) * 0.04;
+      u.armR.rotation.z = 0.05 + Math.sin(a * 1.7) * 0.025;
+    }
+    if (u.ponytail) u.ponytail.rotation.x = 0.08 + Math.sin(a * 1.8) * 0.05;
+    if (preview.ringMat) {
+      preview.ringMat.opacity = 0.45 + 0.2 * Math.sin(t * 2.4);
+      if (preview.ring) preview.ring.scale.setScalar(1 + 0.025 * Math.sin(t * 2.4));
+      if (preview.glowMat) preview.glowMat.opacity = 0.07 + 0.04 * Math.sin(t * 2.4);
+    }
+    preview.renderer.render(preview.scene, preview.camera);
   }
 
   // ---------- highlight karakter sendiri: ring + panah + label KAMU ----------
@@ -1438,6 +1607,21 @@
     if (lobbySummary) lobbySummary.textContent = 'Karakter kamu: ' + text;
     const genderLabel = $('custom-gender-label');
     if (genderLabel) genderLabel.textContent = gender;
+    const previewTitle = $('preview-title');
+    if (previewTitle) previewTitle.textContent = gender + ' · Muka ' + face;
+    const previewChip = $('preview-chip');
+    if (previewChip) previewChip.textContent = shirt + ' · ' + shirtColor;
+    const pfFace = $('pf-face');
+    if (pfFace) pfFace.textContent = face;
+    const pfShirt = $('pf-shirt');
+    if (pfShirt) pfShirt.textContent = shirt + ' · ' + shirtColor;
+    const pfSkin = $('pf-skin');
+    if (pfSkin) pfSkin.textContent = skin;
+    const pfShirtSw = $('pf-shirt-sw');
+    if (pfShirtSw) pfShirtSw.style.background = shirtCss(playerLook.shirt);
+    const skinOpt = SKIN_OPTIONS.find(function (item) { return item.hex === playerLook.skin; });
+    const pfSkinSw = $('pf-skin-sw');
+    if (pfSkinSw) pfSkinSw.style.background = skinOpt ? skinOpt.css : '#ffe0c2';
   }
 
   function renderCharacterCustomizer() {
@@ -1497,6 +1681,7 @@
 
   function setupCharacterCustomizer() {
     renderCharacterCustomizer();
+    initCharacterPreview();
     updateCharacterSummary();
   }
 
@@ -1642,6 +1827,7 @@
     syncHighlight(t, activeSim);
     updateFx(dt);
     renderFrame(dt, t);
+    if (screen === 'menu') updateCharacterPreview(dt, t);
   }
 
   function init() {

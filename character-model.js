@@ -81,6 +81,7 @@
     const matInner = material(isFemale ? 0xf1f5f9 : shade(shirt, 0.7), 0.66, 0.02);
     const matPants = material(pants, 0.72, 0.02);
     const matSkin = material(skin, 0.65, 0);
+    const matSkinDark = material(shade(skin, 0.86), 0.68, 0);
     const matHair = material(hair, 0.82, 0);
     const matShoe = material(shoes, 0.55, 0.02);
     const matAccent = material(accent, 0.5, 0.06);
@@ -161,15 +162,17 @@
           : faceShape === 'round' ? [1.12, 1.0, 1.04]
             : faceShape === 'beautiful' ? [1.02, 1.08, 0.98]
               : [1.0, 1.0, 1.0];
-    addBox(head, faceDims[0], faceDims[1], faceDims[2], matSkin, 0, 0, 0);
+    const faceW = faceDims[0], faceH = faceDims[1], faceZ = faceDims[2] / 2;
+    addBox(head, faceW, faceH, faceDims[2], matSkin, 0, 0, 0);
 
     // face (tidak dibuat pada mode 'lite')
     if (!lite) {
+      const eyeX = 0.22 * faceW;
       [-1, 1].forEach(function (s) {
-        addBox(head, 0.19, 0.22, 0.025, matEyeWhite, s * 0.22, 0.08, 0.506, null, { shadow: false });
-        addBox(head, 0.10, 0.15, 0.03, matPupil, s * 0.22, 0.075, 0.522, null, { shadow: false });
+        addBox(head, 0.19, 0.22, 0.025, matEyeWhite, s * eyeX, 0.08 * faceH, faceZ + 0.006, null, { shadow: false });
+        addBox(head, 0.10, 0.15, 0.03, matPupil, s * eyeX, 0.075 * faceH, faceZ + 0.022, null, { shadow: false });
         if (full) {
-          addBox(head, 0.035, 0.035, 0.012, matGlint, s * 0.22 - 0.035, 0.13, 0.54, null, { shadow: false });
+          addBox(head, 0.035, 0.035, 0.012, matGlint, s * eyeX - 0.035, 0.13 * faceH, faceZ + 0.04, null, { shadow: false });
         }
         addBox(
           head,
@@ -177,21 +180,24 @@
           0.045,
           0.025,
           matHair,
-          s * 0.22,
-          0.27,
-          0.512,
+          s * eyeX,
+          0.27 * faceH,
+          faceZ + 0.012,
           { z: isFemale ? s * 0.12 : s * 0.06 },
           { shadow: false }
         );
         if (isFemale && full) {
-          addBox(head, 0.06, 0.03, 0.02, matPupil, s * 0.31, 0.115, 0.525, { z: s * 0.45 }, { shadow: false });
+          addBox(head, 0.06, 0.03, 0.02, matPupil, s * (eyeX + 0.09), 0.115 * faceH, faceZ + 0.025, { z: s * 0.45 }, { shadow: false });
         }
       });
 
+      // nose (detail penuh, terlihat di preview karakter)
+      if (full) addBox(head, 0.13, 0.17, 0.12, matSkinDark, 0, -0.025 * faceH, faceZ + 0.055, null, { shadow: false });
+
       // smile (3 little bars)
-      addBox(head, 0.16, 0.035, 0.02, matMouth, 0, -0.2, 0.512, null, { shadow: false });
-      addBox(head, 0.07, 0.035, 0.02, matMouth, -0.105, -0.18, 0.512, { z: 0.4 }, { shadow: false });
-      addBox(head, 0.07, 0.035, 0.02, matMouth, 0.105, -0.18, 0.512, { z: -0.4 }, { shadow: false });
+      addBox(head, 0.16 * faceW, 0.035, 0.02, matMouth, 0, -0.2 * faceH, faceZ + 0.012, null, { shadow: false });
+      addBox(head, 0.07, 0.035, 0.02, matMouth, -0.105 * faceW, -0.18 * faceH, faceZ + 0.012, { z: 0.4 }, { shadow: false });
+      addBox(head, 0.07, 0.035, 0.02, matMouth, 0.105 * faceW, -0.18 * faceH, faceZ + 0.012, { z: -0.4 }, { shadow: false });
     }
 
     // ---------------- hair ----------------
