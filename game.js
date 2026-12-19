@@ -1258,14 +1258,72 @@
   joyEl.addEventListener('pointercancel', endJoy);
   joyEl.addEventListener('lostpointercapture', endJoy);
 
+  // Kontrol kamera map: drag untuk menggeser, wheel/pinch untuk zoom.
+  function setCameraZoom(next) {
+    cameraZoom = clamp(next, 0.65, 2.4);
+    fitCamera();
+  }
+  function panCamera(dx, dy) {
+    const scale = baseViewH / Math.max(1, renderer.domElement.clientHeight);
+    cameraPan.addScaledVector(CAM_RIGHT, -dx * scale);
+    cameraPan.addScaledVector(CAM_SCREEN_UP, dy * scale);
+    cameraPan.x = clamp(cameraPan.x, -48, 48);
+    cameraPan.y = clamp(cameraPan.y, -24, 24);
+    cameraPan.z = clamp(cameraPan.z, -48, 48);
+  }
+  const cameraPointers = new Map();
+  let cameraDrag = null;
+  let cameraPinchDistance = 0;
+  renderer.domElement.addEventListener('wheel', function (e) {
+    if (screen !== 'game' && screen !== 'results') return;
+    e.preventDefault();
+    setCameraZoom(cameraZoom * Math.exp(-e.deltaY * 0.0015));
+  }, { passive: false });
+  renderer.domElement.addEventListener('pointerdown', function (e) {
+    if (screen !== 'game' && screen !== 'results') return;
+    cameraPointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+    try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
+    if (cameraPointers.size === 1) {
+      cameraDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+      cameraPinchDistance = 0;
+    } else if (cameraPointers.size >= 2) {
+      const ps = Array.from(cameraPointers.values());
+      cameraPinchDistance = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
+      cameraDrag = null;
+    }
+  });
+  renderer.domElement.addEventListener('pointermove', function (e) {
+    const p = cameraPointers.get(e.pointerId);
+    if (!p) return;
+    const previousX = p.x, previousY = p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    if (cameraPointers.size >= 2) {
+      const ps = Array.from(cameraPointers.values());
+      const distance = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
+      if (cameraPinchDistance > 1 && distance > 1) setCameraZoom(cameraZoom * distance / cameraPinchDistance);
+      cameraPinchDistance = distance;
+      return;
+    }
+    if (!cameraDrag || cameraDrag.id !== e.pointerId) return;
+    const dx = e.clientX - previousX, dy = e.clientY - previousY;
+    if (Math.hypot(e.clientX - cameraDrag.x, e.clientY - cameraDrag.y) > 5) cameraDrag.moved = true;
+    if (cameraDrag.moved) { panCamera(dx, dy); e.preventDefault(); }
+  });
+  function endCameraPointer(e) {
+    const wasClick = cameraDrag && cameraDrag.id === e.pointerId && !cameraDrag.moved && e.pointerType === 'mouse';
+    cameraPointers.delete(e.pointerId);
+    if (cameraPointers.size < 2) cameraPinchDistance = 0;
+    cameraDrag = null;
+    if (wasClick && screen === 'game') { sfx.unlock(); doMash(); }
+  }
+  renderer.domElement.addEventListener('pointerup', endCameraPointer);
+  renderer.domElement.addEventListener('pointercancel', endCameraPointer);
+  renderer.domElement.addEventListener('lostpointercapture', endCameraPointer);
+
   mashBtn.addEventListener('pointerdown', function (e) {
     e.preventDefault();
     if (screen === 'game') { sfx.unlock(); doMash(); vibrate(14); }
   });
-  renderer.domElement.addEventListener('pointerdown', function (e) {
-    if (screen === 'game' && e.pointerType === 'mouse') { sfx.unlock(); doMash(); }
-  });
-
   // ============================================================
   // BINDING UI
   // ============================================================
