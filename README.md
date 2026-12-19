@@ -7,11 +7,11 @@ Play in a modern desktop or mobile browser: after GitHub Pages is enabled, open 
 - Enter a nickname and choose a bot count, then select **Main Solo vs Bot**.
 - On desktop, move with **WASD** or the arrow keys. On phones and tablets, use the on-screen joystick.
 - When a spider bomb attaches, press **Space** on desktop or tap **MASH** on mobile 12 times before its fuse runs out.
-- Bom mengevaluasi ulang pemain bebas terdekat di seluruh arena; setiap berhasil dilepas, fuse berkurang 0,5 detik dan kecepatan bom naik 0,5 unit hingga maksimum 2 unit di atas kecepatan karakter.
+- Bom mengevaluasi ulang pemain bebas terdekat 20 kali per detik di seluruh arena dan membagi target agar dua bom tidak mengejar orang yang sama; setiap berhasil dilepas, fuse berkurang 0,5 detik dan kecepatan bom naik 0,5 unit hingga maksimum 2 unit di atas kecepatan karakter.
 - Survive until the last player. The arena shrinks every five eliminations; sudden death begins after five minutes.
 - Arena awal berukuran 120 × 120 dengan rintangan tembok tambahan; bom laba-laba berukuran mendekati tinggi karakter.
 
-The solo mode runs locally in the browser against bots. Invitation codes currently create a local waiting room; connecting real players on different devices requires a multiplayer server, which this static GitHub Pages site does not include.
+The solo mode runs locally in the browser against bots. Invitation codes now connect devices to the same online lobby through PeerJS. The current game simulation remains solo versus bots; real-time player movement still needs the next multiplayer gameplay layer.
 
 ## GitHub Pages
 
