@@ -4,8 +4,8 @@
 
    Usage:
      const avatar = CharacterModel.create({
-       gender: 'male' | 'female',
-       shirt: 0x4fc3f7, pants: 0x2b3145, skin: 0xffd7ae, hair: 0x2b2118,
+        gender: 'male' | 'female', faceShape: 'normal', shirtStyle: 'hoodie',
+        shirt: 0x4fc3f7, pants: 0x2b3145, skin: 0xffd7ae, hair: 0x2b2118,
        shoes: 0xf1f5f9, accent: 0xffd166, detail: 'full' | 'map' | 'lite'
      });
    detail: 'full' = semua detail (asset render), 'map' = tanpa detail kecil,
@@ -66,6 +66,8 @@
     const detail = options.detail || 'full';
     const full = detail === 'full';
     const lite = detail === 'lite';
+    const faceShape = options.faceShape || (isFemale ? 'oval' : 'normal');
+    const shirtStyle = options.shirtStyle || (isFemale ? 'jacket' : 'hoodie');
 
     const shirt = options.shirt != null ? options.shirt : (isFemale ? 0xf472b6 : 0x4fc3f7);
     const skin = options.skin != null ? options.skin : 0xffd7ae;
@@ -123,15 +125,15 @@
       addBox(rig, 0.17, 0.1, 0.03, matAccent, 0, hipY + 0.1, torsoD / 2 + 0.03, null, { shadow: false });
     }
 
-    if (isFemale) {
-      // open-jacket look: inner shirt panel + collar + lapel trims
+    if (shirtStyle === 'jacket') {
+      // jaket terbuka: panel dalam, kerah, dan garis lapel
       addBox(rig, torsoW * 0.44, torsoH * 0.66, 0.03, matInner, 0, torsoCenter + 0.02, torsoD / 2 + 0.012);
       addBox(rig, torsoW * 0.5, 0.18, 0.06, matShirt, 0, torsoTop - 0.1, torsoD / 2 - 0.04);
       if (full) {
         addBox(rig, 0.075, torsoH * 0.72, 0.032, matShirtDark, -torsoW * 0.27, torsoCenter + 0.04, torsoD / 2 + 0.02, null, { shadow: false });
         addBox(rig, 0.075, torsoH * 0.72, 0.032, matShirtDark, torsoW * 0.27, torsoCenter + 0.04, torsoD / 2 + 0.02, null, { shadow: false });
       }
-    } else {
+    } else if (shirtStyle === 'hoodie') {
       // hoodie: zipper + hood + chest patch
       if (!lite) {
         addBox(rig, 0.055, torsoH * 0.84, 0.03, matDark, 0, torsoCenter - 0.02, torsoD / 2 + 0.014, null, { shadow: false });
@@ -140,6 +142,10 @@
       if (full) {
         addBox(rig, 0.2, 0.2, 0.03, matAccent, -torsoW * 0.27, torsoCenter + 0.28, torsoD / 2 + 0.022, null, { shadow: false });
       }
+    } else {
+      // kaos sederhana dengan garis kerah dan strip dada
+      addBox(rig, torsoW * 0.42, 0.08, 0.035, matShirtDark, 0, torsoTop - 0.18, torsoD / 2 + 0.02, null, { shadow: false });
+      if (full) addBox(rig, torsoW * 0.5, 0.08, 0.035, matAccent, 0, torsoCenter + 0.18, torsoD / 2 + 0.02, null, { shadow: false });
     }
 
     // ---------------- neck / head ----------------
@@ -149,7 +155,13 @@
     head.position.set(0, 3.44, 0);
     rig.add(head);
 
-    addBox(head, 1.0, 1.0, 1.0, matSkin, 0, 0, 0);
+    const faceDims = faceShape === 'strong' ? [1.16, 1.0, 1.05]
+      : faceShape === 'ugly' ? [0.92, 1.08, 0.96]
+        : faceShape === 'handsome' ? [1.05, 1.08, 1.0]
+          : faceShape === 'round' ? [1.12, 1.0, 1.04]
+            : faceShape === 'beautiful' ? [1.02, 1.08, 0.98]
+              : [1.0, 1.0, 1.0];
+    addBox(head, faceDims[0], faceDims[1], faceDims[2], matSkin, 0, 0, 0);
 
     // face (tidak dibuat pada mode 'lite')
     if (!lite) {

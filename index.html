@@ -98,6 +98,19 @@
   .tagline { margin: 0; color: #b7c4d8; font-size: 14.5px; line-height: 1.55; max-width: 430px; }
   .menu-card { padding: 20px; display: flex; flex-direction: column; gap: 11px; }
   .field-label { font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: .6px; text-transform: uppercase; }
+  .character-builder { padding: 13px; border-radius: 15px; background: rgba(3,6,12,.52); border: 1px solid rgba(95,208,245,.2); display: flex; flex-direction: column; gap: 9px; }
+  .character-builder-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .character-builder-head b { font-size: 13px; color: #e8eef8; }
+  .character-builder-head span { font-size: 10px; color: var(--cyan); text-transform: uppercase; letter-spacing: 1px; }
+  .custom-row { display: flex; flex-direction: column; gap: 5px; }
+  .custom-label { font-size: 10px; font-weight: 800; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; }
+  .choice-list { display: flex; flex-wrap: wrap; gap: 5px; }
+  .choice-btn { padding: 7px 9px; border-radius: 9px; border: 1px solid rgba(148,163,184,.24); background: rgba(148,163,184,.09); color: #cbd5e1; cursor: pointer; font-size: 11px; font-weight: 700; }
+  .choice-btn:hover { filter: brightness(1.2); }
+  .choice-btn.active { border-color: var(--cyan); background: rgba(95,208,245,.2); color: #fff; box-shadow: 0 0 0 2px rgba(95,208,245,.1); }
+  .color-btn { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.22); cursor: pointer; box-shadow: inset 0 -3px 0 rgba(0,0,0,.18); }
+  .color-btn.active { border-color: #fff; box-shadow: 0 0 0 2px var(--cyan), inset 0 -3px 0 rgba(0,0,0,.18); }
+  .custom-summary, .lobby-character-summary { font-size: 11px; color: var(--muted); line-height: 1.4; }
   .menu-actions { display: grid; grid-template-columns: 1fr; gap: 10px; }
   .menu-actions .btn.primary { font-size: 18px; padding: 16px 20px; border-radius: 16px; }
   .solo-options { display: flex; flex-direction: column; gap: 8px; }
@@ -464,6 +477,15 @@
     <div class="card menu-card">
       <label class="field-label" for="inp-name">Nickname kamu</label>
       <input id="inp-name" class="inp" maxlength="14" placeholder="mis. Raka" autocomplete="off" spellcheck="false">
+      <div class="character-builder" id="character-builder">
+        <div class="character-builder-head"><b>Costume karakter</b><span id="custom-gender-label">Laki-laki</span></div>
+        <div class="custom-row"><div class="custom-label">Jenis kelamin</div><div class="choice-list" id="custom-gender-options"></div></div>
+        <div class="custom-row"><div class="custom-label">Bentuk muka</div><div class="choice-list" id="custom-face-options"></div></div>
+        <div class="custom-row"><div class="custom-label">Model baju</div><div class="choice-list" id="custom-shirt-options"></div></div>
+        <div class="custom-row"><div class="custom-label">Warna baju</div><div class="choice-list" id="custom-shirt-colors"></div></div>
+        <div class="custom-row"><div class="custom-label">Warna kulit</div><div class="choice-list" id="custom-skin-colors"></div></div>
+        <div class="custom-summary" id="custom-summary">Laki-laki · muka biasa · hoodie biru · kulit putih</div>
+      </div>
       <div class="solo-options">
         <label class="field-label" for="bot-count">Mode solo · pilih jumlah bot</label>
         <select id="bot-count" class="inp">
@@ -509,6 +531,7 @@
       </div>
       <div class="lobby-count"><b id="lobby-n">1</b><span> / 50</span><small>pemain · tanpa bot</small></div>
     </div>
+    <div class="lobby-character-summary" id="lobby-character-summary">Karakter kamu: laki-laki · muka biasa · hoodie biru · kulit putih</div>
     <div class="lobby-grid" id="lobby-list"></div>
     <div class="lobby-foot">
       <div class="lobby-status" id="lobby-status">Menyiapkan room…</div>

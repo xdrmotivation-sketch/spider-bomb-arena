@@ -27,8 +27,70 @@
   const PANTS = [0x2b3145, 0x3a2f3f, 0x2f3b34, 0x3a2f2f, 0x33415c];
   const HAIRS = [0x2b2118, 0x3a2418, 0x1c1713, 0x4a3524, 0x5b4636];
   const SKINS = [0xffd7ae, 0xf1c27d, 0xe0a370, 0xc68642, 0x8d5524];
+  const SHIRT_OPTIONS = [
+    { id: 'hoodie', label: 'Hoodie' },
+    { id: 'jacket', label: 'Jaket' },
+    { id: 'tee', label: 'Kaos' }
+  ];
+  const SHIRT_COLORS = [
+    { hex: 0x4fc3f7, css: '#4fc3f7', label: 'Biru' },
+    { hex: 0xffd54f, css: '#ffd54f', label: 'Kuning' },
+    { hex: 0x81c784, css: '#81c784', label: 'Hijau' },
+    { hex: 0xf06292, css: '#f06292', label: 'Merah muda' },
+    { hex: 0xba68c8, css: '#ba68c8', label: 'Ungu' },
+    { hex: 0xff8a65, css: '#ff8a65', label: 'Jingga' },
+    { hex: 0x4db6ac, css: '#4db6ac', label: 'Toska' },
+    { hex: 0x33415c, css: '#33415c', label: 'Navy' }
+  ];
+  const SKIN_OPTIONS = [
+    { hex: 0x5a3525, css: '#5a3525', label: 'Hitam' },
+    { hex: 0xffe0c2, css: '#ffe0c2', label: 'Putih' },
+    { hex: 0x8d5524, css: '#8d5524', label: 'Coklat' },
+    { hex: 0xc68642, css: '#c68642', label: 'Sawo matang' }
+  ];
+  const FACE_OPTIONS = {
+    male: [
+      { id: 'strong', label: 'Kekar' },
+      { id: 'normal', label: 'Biasa' },
+      { id: 'ugly', label: 'Jelek' },
+      { id: 'handsome', label: 'Tampan' }
+    ],
+    female: [
+      { id: 'round', label: 'Bulat' },
+      { id: 'oval', label: 'Oval' },
+      { id: 'beautiful', label: 'Cantik' }
+    ]
+  };
+  let playerLook = {
+    gender: 'male', faceShape: 'normal', shirtStyle: 'hoodie', shirt: 0x4fc3f7,
+    skin: 0xffe0c2, pants: 0x2b3145, hair: 0x2b2118
+  };
+  try {
+    const savedLook = JSON.parse(localStorage.getItem('sba_look') || 'null');
+    if (savedLook && (savedLook.gender === 'male' || savedLook.gender === 'female')) playerLook = Object.assign(playerLook, savedLook);
+  } catch (e) {}
+
+  function savePlayerLook() {
+    try { localStorage.setItem('sba_look', JSON.stringify(playerLook)); } catch (e) {}
+  }
+
+  function shirtCss(hex) {
+    const found = SHIRT_COLORS.find(function (c) { return c.hex === hex; });
+    return found ? found.css : '#4fc3f7';
+  }
+
   function lookOf(i) {
-    return { female: i % 2 === 1, shirt: i % 8, pants: (i * 3 + 1) % 5, skin: (i * 2) % 5, hair: (i * 3) % 5, css: SHIRT_CSS[i % 8] };
+    if (i === 0) return Object.assign({}, playerLook, { female: playerLook.gender === 'female', css: shirtCss(playerLook.shirt) });
+    return {
+      female: i % 2 === 1,
+      shirt: SHIRT_COLORS[i % SHIRT_COLORS.length].hex,
+      shirtStyle: i % 3 === 0 ? 'hoodie' : (i % 3 === 1 ? 'jacket' : 'tee'),
+      faceShape: i % 2 === 1 ? ['round', 'oval', 'beautiful'][i % 3] : ['strong', 'normal', 'ugly', 'handsome'][i % 4],
+      pants: PANTS[(i * 3 + 1) % PANTS.length],
+      skin: [0xffe0c2, 0xf1c27d, 0xe0a370, 0xc68642, 0x8d5524][(i * 2) % 5],
+      hair: HAIRS[(i * 3) % HAIRS.length],
+      css: SHIRT_COLORS[i % SHIRT_COLORS.length].css
+    };
   }
 
   // ---------- toast / feed / clipboard ----------
@@ -388,17 +450,36 @@
   // ---------- 50 karakter (detail 'lite' untuk performa) ----------
   const TOTAL = 50;
   const avatars = [];
-  for (let i = 0; i < TOTAL; i++) {
-    const look = lookOf(i);
+  function createAvatarModel(i, look) {
     const g = CharacterModel.create({
       gender: look.female ? 'female' : 'male',
-      shirt: SHIRTS[look.shirt], pants: PANTS[look.pants], skin: SKINS[look.skin], hair: HAIRS[look.hair],
+      faceShape: look.faceShape,
+      shirtStyle: look.shirtStyle,
+      shirt: look.shirt, pants: look.pants, skin: look.skin, hair: look.hair,
       shoes: 0xf1f5f9, accent: 0xffd166, detail: 'lite'
     });
     g.userData.anim = { phase: (i * 1.37) % 6.28, amp: 0 };
     g.userData.idx = i;
+    return g;
+  }
+  for (let i = 0; i < TOTAL; i++) {
+    const look = lookOf(i);
+    const g = createAvatarModel(i, look);
     scene.add(g);
     avatars.push(g);
+  }
+
+  function refreshPlayerAvatar() {
+    const old = avatars[0];
+    const replacement = createAvatarModel(0, lookOf(0));
+    if (old) {
+      replacement.position.copy(old.position);
+      replacement.rotation.copy(old.rotation);
+      replacement.userData.anim = old.userData.anim;
+      scene.remove(old);
+    }
+    scene.add(replacement);
+    avatars[0] = replacement;
   }
 
   // ---------- highlight karakter sendiri: ring + panah + label KAMU ----------
@@ -1147,7 +1228,7 @@
     const seed = (seedOverride != null) ? (seedOverride >>> 0)
       : (isFinite(urlSeed) ? (urlSeed >>> 0)
         : ((GL.hashString(roomCode + '|' + Date.now()) ^ ((Math.random() * 0xffffffff) >>> 0)) >>> 0));
-    sim = GL.createSim({ seed: seed, rosterSeed: GL.hashString(roomCode), playerName: playerName, botCount: gameBotCount });
+    sim = GL.createSim({ seed: seed, rosterSeed: GL.hashString(roomCode), playerName: playerName, botCount: gameBotCount, playerLook: playerLook });
     if (params.has('countdown')) {
       const cd = parseFloat(params.get('countdown'));
       if (isFinite(cd) && cd >= 0.05) sim.countdown = cd;
@@ -1338,8 +1419,90 @@
   // ============================================================
   // BINDING UI
   // ============================================================
+  function selectedLabel(list, value, fallback) {
+    const found = list.find(function (item) { return item.id === value || item.hex === value; });
+    return found ? found.label : fallback;
+  }
+
+  function updateCharacterSummary() {
+    const gender = playerLook.gender === 'female' ? 'Perempuan' : 'Laki-laki';
+    const faces = FACE_OPTIONS[playerLook.gender];
+    const face = selectedLabel(faces, playerLook.faceShape, playerLook.gender === 'female' ? 'Oval' : 'Biasa');
+    const shirt = selectedLabel(SHIRT_OPTIONS, playerLook.shirtStyle, 'Hoodie');
+    const shirtColor = selectedLabel(SHIRT_COLORS, playerLook.shirt, 'Biru');
+    const skin = selectedLabel(SKIN_OPTIONS, playerLook.skin, 'Putih');
+    const text = gender + ' · muka ' + face.toLowerCase() + ' · ' + shirt.toLowerCase() + ' ' + shirtColor.toLowerCase() + ' · kulit ' + skin.toLowerCase();
+    const summary = $('custom-summary');
+    const lobbySummary = $('lobby-character-summary');
+    if (summary) summary.textContent = text;
+    if (lobbySummary) lobbySummary.textContent = 'Karakter kamu: ' + text;
+    const genderLabel = $('custom-gender-label');
+    if (genderLabel) genderLabel.textContent = gender;
+  }
+
+  function renderCharacterCustomizer() {
+    const genderWrap = $('custom-gender-options');
+    const faceWrap = $('custom-face-options');
+    const shirtWrap = $('custom-shirt-options');
+    const shirtColorWrap = $('custom-shirt-colors');
+    const skinWrap = $('custom-skin-colors');
+    if (!genderWrap || !faceWrap || !shirtWrap || !shirtColorWrap || !skinWrap) return;
+    function choiceButton(label, active, onClick, className, title) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = (className || 'choice-btn') + (active ? ' active' : '');
+      button.textContent = label;
+      if (title) { button.title = title; button.setAttribute('aria-label', title); }
+      button.addEventListener('click', function () { sfx.click(); onClick(); });
+      return button;
+    }
+    genderWrap.innerHTML = '';
+    [['male', 'Laki-laki'], ['female', 'Perempuan']].forEach(function (item) {
+      genderWrap.appendChild(choiceButton(item[1], playerLook.gender === item[0], function () {
+        playerLook.gender = item[0];
+        const allowed = FACE_OPTIONS[playerLook.gender];
+        if (!allowed.some(function (face) { return face.id === playerLook.faceShape; })) playerLook.faceShape = allowed[0].id;
+        if (playerLook.gender === 'female' && playerLook.shirtStyle === 'hoodie') playerLook.shirtStyle = 'jacket';
+        savePlayerLook(); refreshPlayerAvatar(); renderCharacterCustomizer();
+      }));
+    });
+    faceWrap.innerHTML = '';
+    FACE_OPTIONS[playerLook.gender].forEach(function (item) {
+      faceWrap.appendChild(choiceButton(item.label, playerLook.faceShape === item.id, function () {
+        playerLook.faceShape = item.id; savePlayerLook(); refreshPlayerAvatar(); renderCharacterCustomizer();
+      }));
+    });
+    shirtWrap.innerHTML = '';
+    SHIRT_OPTIONS.forEach(function (item) {
+      shirtWrap.appendChild(choiceButton(item.label, playerLook.shirtStyle === item.id, function () {
+        playerLook.shirtStyle = item.id; savePlayerLook(); refreshPlayerAvatar(); renderCharacterCustomizer();
+      }));
+    });
+    shirtColorWrap.innerHTML = '';
+    SHIRT_COLORS.forEach(function (item) {
+      shirtColorWrap.appendChild(choiceButton('', playerLook.shirt === item.hex, function () {
+        playerLook.shirt = item.hex; savePlayerLook(); refreshPlayerAvatar(); renderCharacterCustomizer();
+      }, 'color-btn', item.label));
+      shirtColorWrap.lastChild.style.background = item.css;
+    });
+    skinWrap.innerHTML = '';
+    SKIN_OPTIONS.forEach(function (item) {
+      skinWrap.appendChild(choiceButton('', playerLook.skin === item.hex, function () {
+        playerLook.skin = item.hex; savePlayerLook(); refreshPlayerAvatar(); renderCharacterCustomizer();
+      }, 'color-btn', item.label));
+      skinWrap.lastChild.style.background = item.css;
+    });
+    updateCharacterSummary();
+  }
+
+  function setupCharacterCustomizer() {
+    renderCharacterCustomizer();
+    updateCharacterSummary();
+  }
+
   function bindUi() {
     const inpName = $('inp-name'), inpCode = $('inp-code');
+    setupCharacterCustomizer();
     let saved = '';
     try { saved = localStorage.getItem('sba_name') || ''; } catch (e) {}
     if (params.get('name')) inpName.value = params.get('name');

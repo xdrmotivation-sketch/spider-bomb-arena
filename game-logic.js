@@ -305,6 +305,16 @@
     const total = clamp(1 + (options.botCount != null ? options.botCount : cfg.BOT_COUNT), 2, cfg.MAX_PLAYERS);
     const humanName = sanitizeName(options.playerName || 'Kamu');
     const botNames = pickBotNames(rosterSeed, total - 1);
+    const selectedLook = options.playerLook || {};
+    const humanLook = {
+      female: selectedLook.gender === 'female' || selectedLook.female === true,
+      shirt: selectedLook.shirt != null ? selectedLook.shirt : 0x4fc3f7,
+      shirtStyle: selectedLook.shirtStyle || 'hoodie',
+      skin: selectedLook.skin != null ? selectedLook.skin : 0xffd7ae,
+      faceShape: selectedLook.faceShape || 'normal',
+      pants: selectedLook.pants != null ? selectedLook.pants : 0x2b3145,
+      hair: selectedLook.hair != null ? selectedLook.hair : 0x2b2118
+    };
 
     const sim = {
       cfg: cfg,
@@ -373,12 +383,14 @@
         yaw: rng() * Math.PI * 2,
         speed: isHuman ? cfg.PLAYER_SPEED : cfg.PLAYER_SPEED * (cfg.BOT_MIN_SPEED + rng() * (cfg.BOT_MAX_SPEED - cfg.BOT_MIN_SPEED)),
         // look (dipakai renderer; deterministik per id)
-        look: {
+        look: isHuman ? humanLook : {
           female: i % 2 === 1,
-          shirt: i % 8,
-          pants: (i * 3 + 1) % 5,
-          skin: (i * 2) % 5,
-          hair: (i * 3) % 5
+          shirt: [0x4fc3f7, 0xffd54f, 0x81c784, 0xf06292, 0xba68c8, 0xff8a65, 0x4db6ac, 0xfff176][i % 8],
+          shirtStyle: i % 3 === 0 ? 'hoodie' : (i % 3 === 1 ? 'jacket' : 'tee'),
+          pants: [0x2b3145, 0x3a2f3f, 0x2f3b34, 0x3a2f2f, 0x33415c][(i * 3 + 1) % 5],
+          skin: [0xffd7ae, 0xf1c27d, 0xe0a370, 0xc68642, 0x8d5524][(i * 2) % 5],
+          faceShape: i % 2 === 1 ? ['round', 'oval', 'beautiful'][i % 3] : ['strong', 'normal', 'ugly', 'handsome'][i % 4],
+          hair: [0x2b2118, 0x3a2418, 0x1c1713, 0x4a3524, 0x5b4636][(i * 3) % 5]
         },
         // bot
         mashInterval: 0.07 + rng() * 0.15,
