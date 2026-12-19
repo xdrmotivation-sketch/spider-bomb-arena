@@ -7,6 +7,7 @@ Play in a modern desktop or mobile browser: after GitHub Pages is enabled, open 
 - Enter a nickname and choose a bot count, then select **Main Solo vs Bot**.
 - On desktop, move with **WASD** or the arrow keys. On phones and tablets, use the on-screen joystick.
 - When a spider bomb attaches, press **Space** on desktop or tap **MASH** on mobile 12 times before its fuse runs out.
+- Bom dapat memilih pemain bebas di seluruh arena; setiap berhasil dilepas, fuse pada pertemuan berikutnya berkurang 0,5 detik hingga minimum 1 detik.
 - Survive until the last player. The arena shrinks every five eliminations; sudden death begins after five minutes.
 - Arena awal berukuran 120 × 120 dengan rintangan tembok tambahan; bom laba-laba berukuran mendekati tinggi karakter.
 

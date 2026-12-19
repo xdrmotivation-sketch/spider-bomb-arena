@@ -3,8 +3,8 @@
 
    Mengimplementasikan core loop PRD v0.2:
    - 50 pemain (1 manusia + 49 bot) di arena 120x120 dengan rintangan tambahan
-   - 2 Bom Laba-laba yang selalu mengejar pemain terdekat (BFS flow field + wall collision)
-   - Attach -> fuse 5.0 dtk (turun 0.5 dtk tiap attach berikutnya, floor 1.0)
+   - 2 Bom Laba-laba memilih target bebas dari seluruh arena (BFS flow field + wall collision)
+   - Attach -> fuse 5.0 dtk; setiap berhasil dilepas, fuse attach berikutnya turun 0.5 dtk (floor 1.0)
    - Mash untuk lepas (12 tap, min interval 60 ms); setelah lepas bom cooldown 1.5 dtk
     - Ledakan -> eliminasi; arena menyusut 2% setiap 5 eliminasi (min 40%)
    - Ronde maks 5 menit -> sudden death (fuse 0.9 dtk, bom lebih cepat, arena menyusut)
@@ -38,11 +38,11 @@
     BOMB_RADIUS: 1.15,
     BOMB_ATTACH_DIST: 2.1,
     BOMB_ATTACH_OFFSET: 2.2,      // posisi bom saat menempel (di belakang karakter)
-    BOMB_THINK_INTERVAL: 0.2,     // re-acquire target terdekat
+    BOMB_THINK_INTERVAL: 0.2,     // cek ulang target global bila target sudah tidak valid
     BOMB_START_DELAY: 0.6,        // jeda sebelum mulai memburu setelah "MULAI"
 
     FUSE_START: 5.0,
-    FUSE_DECAY: 0.5,
+    FUSE_DECAY: 0.5,              // berkurang setiap berhasil detach
     FUSE_MIN: 1.0,
     ATTACH_COOLDOWN: 1.5,         // cooldown bom setelah dilepas
     DETACH_MASH: 12,              // jumlah mash untuk lepas
@@ -482,18 +482,16 @@
       p.nextWpAt = sim.time + 1.4 + sim.rng() * 2.8;
     }
 
-    function nearestTargetFor(bomb) {
-      let best = -1, bestD = Infinity;
+    function anyTargetFor(bomb) {
+      const candidates = [];
       for (let i = 0; i < sim.players.length; i++) {
         const p = sim.players[i];
         if (!p.alive || p.attachedBombId >= 0) continue;
-        const dx = p.x - bomb.x, dz = p.z - bomb.z;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < bestD - 1e-9 || (Math.abs(d2 - bestD) <= 1e-9 && p.id < best)) {
-          bestD = d2; best = p.id;
-        }
+        candidates.push(p.id);
       }
-      return best;
+      if (!candidates.length) return -1;
+      // Tidak ada radius pengejaran: target dipilih dari seluruh pemain bebas di map.
+      return candidates[Math.floor(sim.rng() * candidates.length)];
     }
 
     function attachBomb(bomb, target) {
@@ -505,7 +503,6 @@
       bomb.fuse = fuse;
       bomb.fuseMax = fuse;
       bomb.attachCount++;
-      bomb.nextFuse = Math.max(c.FUSE_MIN, bomb.nextFuse - c.FUSE_DECAY);
       bomb.field = null;
       target.attachedBombId = bomb.id;
       target.mash = 0;
@@ -534,6 +531,8 @@
       bomb.launchHeight = 0;
       bomb.vx = bomb.launchDirX * c.BOMB_THROW_DISTANCE / c.BOMB_THROW_DURATION;
       bomb.vz = bomb.launchDirZ * c.BOMB_THROW_DISTANCE / c.BOMB_THROW_DURATION;
+      // Setiap pelepasan yang berhasil membuat ledakan berikutnya lebih cepat.
+      bomb.nextFuse = Math.max(c.FUSE_MIN, bomb.nextFuse - c.FUSE_DECAY);
       player.attachedBombId = -1;
       player.mash = 0;
       sim.stats.detaches++;
@@ -707,12 +706,15 @@
 
         case 'hunt': {
           if (sim.time >= bomb.nextThink || bomb.targetId < 0) {
-            bomb.targetId = nearestTargetFor(bomb);
+            const current = bomb.targetId >= 0 ? sim.players[bomb.targetId] : null;
+            if (!current || !current.alive || current.attachedBombId >= 0) {
+              bomb.targetId = anyTargetFor(bomb);
+            }
             bomb.nextThink = sim.time + c.BOMB_THINK_INTERVAL;
           }
           const target = bomb.targetId >= 0 ? sim.players[bomb.targetId] : null;
           if (!target || !target.alive || target.attachedBombId >= 0) {
-            bomb.targetId = nearestTargetFor(bomb);
+            bomb.targetId = anyTargetFor(bomb);
             bomb.nextThink = sim.time + c.BOMB_THINK_INTERVAL;
             if (bomb.targetId < 0) break;
           }
