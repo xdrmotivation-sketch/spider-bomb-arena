@@ -289,6 +289,12 @@
   const CAM_DIR = new THREE.Vector3(1, 1, 1).normalize();
   const CAM_DIST = 110;
   const CAM_BASE = CAM_TARGET.clone().addScaledVector(CAM_DIR, CAM_DIST);
+  const Y_AXIS = new THREE.Vector3(0, 1, 0);
+  let cameraRotation = 0;
+  try {
+    const savedRotation = parseFloat(localStorage.getItem('sba_map_rotation'));
+    if (isFinite(savedRotation)) cameraRotation = savedRotation;
+  } catch (e) {}
   const CAM_FWD = CAM_DIR.clone().negate();
   const CAM_RIGHT = new THREE.Vector3().crossVectors(CAM_FWD, new THREE.Vector3(0, 1, 0)).normalize();
   const CAM_SCREEN_UP = new THREE.Vector3().crossVectors(CAM_RIGHT, CAM_FWD).normalize();
@@ -1418,15 +1424,17 @@
   function addShake(amp, dur) { shakeAmp = Math.max(shakeAmp, amp); shakeDur = dur || 0.35; shakeT = Math.max(shakeT, shakeDur); }
   const camPos = new THREE.Vector3();
   const camDriftDir = new THREE.Vector3();
-  const Y_AXIS = new THREE.Vector3(0, 1, 0);
   function renderFrame(dt, t) {
     const viewTarget = CAM_TARGET.clone().add(cameraPan);
     if (screen === 'game' || screen === 'results') {
       camPos.copy(CAM_BASE).add(cameraPan);
     } else {
       const ang = Math.sin(t * 0.14) * 0.045;
-      camDriftDir.copy(CAM_DIR).applyAxisAngle(Y_AXIS, ang);
+      camDriftDir.copy(CAM_DIR).applyAxisAngle(Y_AXIS, cameraRotation + ang);
       camPos.copy(CAM_TARGET).addScaledVector(camDriftDir, CAM_DIST);
+    }
+    if (screen === 'game' || screen === 'results') {
+      camPos.copy(CAM_BASE).sub(CAM_TARGET).applyAxisAngle(Y_AXIS, cameraRotation).add(CAM_TARGET).add(cameraPan);
     }
     let k = 0;
     if (shakeT > 0) {
@@ -2052,6 +2060,11 @@
       const jx = joyVec.x, jy = joyVec.y;
       ix += (jx - jy) * S; iz += (-jx - jy) * S;
     }
+    // Pertahankan kontrol relatif terhadap layar setelah kamera diputar.
+    const cr = Math.cos(cameraRotation), sr = Math.sin(cameraRotation);
+    const rotatedX = ix * cr + iz * sr;
+    iz = -ix * sr + iz * cr;
+    ix = rotatedX;
     const len = Math.hypot(ix, iz);
     if (len > 1) { ix /= len; iz /= len; }
     input.x = ix; input.z = iz;
@@ -2091,8 +2104,10 @@
   }
   function panCamera(dx, dy) {
     const scale = baseViewH / Math.max(1, renderer.domElement.clientHeight);
-    cameraPan.addScaledVector(CAM_RIGHT, -dx * scale);
-    cameraPan.addScaledVector(CAM_SCREEN_UP, dy * scale);
+    const right = CAM_RIGHT.clone().applyAxisAngle(Y_AXIS, cameraRotation);
+    const screenUp = CAM_SCREEN_UP.clone().applyAxisAngle(Y_AXIS, cameraRotation);
+    cameraPan.addScaledVector(right, -dx * scale);
+    cameraPan.addScaledVector(screenUp, dy * scale);
     cameraPan.x = clamp(cameraPan.x, -48, 48);
     cameraPan.y = clamp(cameraPan.y, -24, 24);
     cameraPan.z = clamp(cameraPan.z, -48, 48);
@@ -2371,6 +2386,14 @@
       $('btn-sound').title = m ? 'Suara mati' : 'Suara nyala';
     });
     $('btn-quit').addEventListener('click', function () { sfx.click(); enterMenu(); });
+    function rotateMap(direction) {
+      cameraRotation = (cameraRotation + direction * Math.PI * 2 / 3) % (Math.PI * 2);
+      if (cameraRotation < 0) cameraRotation += Math.PI * 2;
+      try { localStorage.setItem('sba_map_rotation', String(cameraRotation)); } catch (e) {}
+      sfx.click();
+    }
+    $('btn-rotate-left').addEventListener('click', function () { rotateMap(-1); });
+    $('btn-rotate-right').addEventListener('click', function () { rotateMap(1); });
   }
 
   // ============================================================

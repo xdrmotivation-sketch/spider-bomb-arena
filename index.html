@@ -283,6 +283,7 @@
     cursor: pointer; font-size: 16px; display: grid; place-items: center; backdrop-filter: blur(10px);
   }
   .icon-btn:hover { filter: brightness(1.25); }
+  .rotate-btn { width: 42px; font-size: 10px; font-weight: 900; letter-spacing: -.4px; }
   .room-chip {
     padding: 9px 12px; border-radius: 12px; background: var(--glass); border: 1px solid var(--line);
     font-size: 10px; font-weight: 800; letter-spacing: 1.4px; color: var(--muted); backdrop-filter: blur(10px);
@@ -454,7 +455,8 @@
   @media (max-width: 480px) {
     .hud-top { left: 10px; right: 10px; gap: 6px; }
     .hud-label { font-size: 8px; letter-spacing: 1px; }
-    .hud-right { flex-wrap: nowrap; gap: 5px; }
+  .hud-right { flex-wrap: nowrap; gap: 4px; }
+  .rotate-btn { width: 34px; height: 34px; font-size: 9px; padding: 0; }
     #timer-label { display: none; }
     #timer-pill { padding: 11px 13px; }
     #spectator-bar { width: calc(100% - 24px); justify-content: center; text-align: center; font-size: 10px; }
@@ -483,6 +485,8 @@
       <div id="phase-badge" class="hidden">SUDDEN DEATH!</div>
     </div>
     <div class="hud-right">
+      <button class="icon-btn rotate-btn" id="btn-rotate-left" title="Putar map 120° ke kiri" aria-label="Putar map 120 derajat ke kiri">↶120</button>
+      <button class="icon-btn rotate-btn" id="btn-rotate-right" title="Putar map 120° ke kanan" aria-label="Putar map 120 derajat ke kanan">↷120</button>
       <button class="icon-btn" id="btn-sound" title="Suara on/off">&#128266;</button>
       <button class="icon-btn" id="btn-quit" title="Keluar ke menu">&#10005;</button>
       <div class="room-chip">ROOM<b id="hud-code">------</b></div>

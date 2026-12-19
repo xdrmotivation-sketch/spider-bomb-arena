@@ -70,13 +70,13 @@
   // Rintangan interior arena 120x120. Semua tetap berada di dalam batas +/-60.
   const FRAGS = [
     [-40, -36, 28, 3.2], [28, -40, 3.2, 24], [-16, -16, 20, 3.2],
-    [36, -12, 3.2, 28], [0, 0, 3.2, 32], [-48, 8, 3.2, 24],
-    [16, 20, 24, 3.2], [-28, 36, 24, 3.2], [44, 32, 16, 3.2],
-    [-8, 48, 3.2, 20], [48, -48, 20, 3.2], [-50.8, -12, 16, 3.2],
+    [36, -12, 3.2, 28], [0, 0, 3.2, 32], [-48.8, 10, 3.2, 28],
+    [16, 20, 24, 3.2], [-28, 36, 24, 3.2], [48, 32, 24, 3.2],
+    [-8, 49, 3.2, 22], [49, -48, 22, 3.2], [-51.4, -12, 17.2, 3.2],
     [-42, -10, 3.2, 18], [-30, -50, 24, 3.2], [-4, -38, 18, 3.2],
-    [20, -30, 3.2, 18], [42, -24, 18, 3.2], [-48, 24, 18, 3.2],
-    [-34, 52, 18, 3.2], [6, 38, 3.2, 18], [30, 48, 22, 3.2],
-    [52, 12, 3.2, 20], [36, 4, 18, 3.2], [-10, 8, 18, 3.2],
+    [20, -30, 3.2, 18], [44.5, -24, 21, 3.2], [-49.5, 24, 21, 3.2],
+    [-34, 52, 18, 15.2], [6, 38, 3.2, 18], [30, 48, 22, 3.2],
+    [58.2, 12, 3.2, 20], [47, 4, 24, 3.2], [-10.7, 8, 19.4, 3.2],
     [8, -4, 3.2, 18], [-22, 4, 3.2, 16], [20, 12, 3.2, 16]
   ];
 
@@ -216,8 +216,8 @@
   }
 
   // ---------------- grid / flow field untuk bom ----------------
-  const GRID_N = 40;
-  const GRID_CELL = CFG.ARENA / GRID_N; // 1.5
+  const GRID_N = 80;
+  const GRID_CELL = CFG.ARENA / GRID_N; // 1.5 unit navigation cells
 
   function cellCenter(g) { return -CFG.ARENA_HALF + (g + 0.5) * GRID_CELL; }
   function toCell(v) { return clamp(Math.floor((v + CFG.ARENA_HALF) / GRID_CELL), 0, GRID_N - 1); }
@@ -236,7 +236,7 @@
 
     if (gridBlocked(half, ids, cellCenter(sx), cellCenter(sz), margin)) {
       let found = false;
-      for (let r = 1; r <= 6 && !found; r++) {
+      for (let r = 1; r <= 8 && !found; r++) {
         for (let dz = -r; dz <= r && !found; dz++) {
           for (let dx = -r; dx <= r && !found; dx++) {
             if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
@@ -433,6 +433,7 @@
         fieldTarget: -1,
         fieldN: -1,
         nextFieldAt: 0,
+        stuckT: 0,
         led: '',
         vx: 0, vz: 0,
         launchT: 0, launchX: 0, launchZ: 0,
@@ -688,7 +689,9 @@
         return { x: dx / d, z: dz / d };
       }
       if (!bomb.field || bomb.fieldTarget !== target.id || sim.time >= bomb.nextFieldAt || bomb.fieldN !== sim.wallIds.length) {
-        bomb.field = computeField(sim.halfSize, sim.wallIds, target.x, target.z, c.BOMB_RADIUS + 0.55, bomb.field);
+        // Clearance mendekati radius tabrak bom agar lorong yang benar-benar bisa dilewati
+        // tidak dianggap tertutup oleh grid navigasi.
+        bomb.field = computeField(sim.halfSize, sim.wallIds, target.x, target.z, c.BOMB_RADIUS + 0.15, bomb.field);
         bomb.fieldTarget = target.id;
         bomb.fieldN = sim.wallIds.length;
         bomb.nextFieldAt = sim.time + 0.35;
@@ -706,7 +709,7 @@
       }
       if (bx < 0 && cur < 0) {
         let bestEscape = Infinity;
-        for (let r = 1; r <= 4; r++) {
+        for (let r = 1; r <= 8; r++) {
           for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
             if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
             const nx = gx + dx, nz = gz + dz;
@@ -714,7 +717,6 @@
             const v = bomb.field[nz * GRID_N + nx];
             if (v >= 0 && v + r * 2 < bestEscape) { bestEscape = v + r * 2; bx = nx; bz = nz; }
           }
-          if (bx >= 0) break;
         }
       }
       if (bx < 0 && cur >= 0) {
@@ -811,11 +813,21 @@
           bomb.vx += dvx * k; bomb.vz += dvz * k;
           const moved = moveEntity(sim, bomb, bomb.vx * dt, bomb.vz * dt, c.BOMB_RADIUS);
           const movedSpeed = Math.hypot(moved.movedX, moved.movedZ) / dt;
+          if (movedSpeed < spd * 0.22) bomb.stuckT += dt;
+          else bomb.stuckT = Math.max(0, bomb.stuckT - dt * 2.5);
           if (movedSpeed > spd * 1.15) {
             // Push-out tembok tidak boleh membuat kecepatan meloncat tajam.
             bomb.vx = 0; bomb.vz = 0;
           } else {
             bomb.vx = moved.movedX / dt; bomb.vz = moved.movedZ / dt;
+          }
+          if (bomb.stuckT >= 0.38) {
+            // Segarkan rencana jalur saat collision membuat bom berputar di tempat.
+            bomb.field = null;
+            bomb.fieldTarget = -1;
+            bomb.nextFieldAt = 0;
+            bomb.vx = 0; bomb.vz = 0;
+            bomb.stuckT = 0;
           }
           bomb.yaw = angleLerp(bomb.yaw, Math.atan2(dir.x, dir.z), 10 * dt);
           const distAfter = Math.hypot(tgt.x - bomb.x, tgt.z - bomb.z);
