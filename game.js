@@ -427,8 +427,8 @@
   // ---------- bom laba-laba ----------
   function makeBombVis() {
     const g = SpiderBombModel.create({ timerText: '5.0' });
-    // Tinggi model bom dibuat mendekati tinggi avatar (~4 unit).
-    g.scale.setScalar(1.2);
+    // Tinggi visual bom dibuat sebanding dengan avatar (~4.4 unit).
+    g.scale.setScalar(1.05);
     const u = g.userData;
     const ringMat = new THREE.MeshBasicMaterial({ color: 0xff5a4d, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
     const ring = new THREE.Mesh(new THREE.RingGeometry(3.2, 3.75, 56), ringMat);
@@ -498,7 +498,7 @@
       vis.scaleVis += (1 - vis.scaleVis) * Math.min(1, dt * 9);
       const sc = vis.scaleVis;
       g.visible = true;
-    g.scale.setScalar(sc * 1.2);
+    g.scale.setScalar(sc * 1.05);
       const smooth = 1 - Math.exp(-Math.max(0, dt) * 25);
       g.position.x += (x - g.position.x) * smooth;
       g.position.z += (z - g.position.z) * smooth;

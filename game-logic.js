@@ -2,7 +2,7 @@
    UMD: bisa di-require di Node untuk test, atau dimuat via <script> di browser (window.GameLogic).
 
    Mengimplementasikan core loop PRD v0.2:
-   - 50 pemain (1 manusia + 49 bot) di arena 60x60 dengan 12 tembok
+   - 50 pemain (1 manusia + 49 bot) di arena 120x120 dengan rintangan tambahan
    - 2 Bom Laba-laba yang selalu mengejar pemain terdekat (BFS flow field + wall collision)
    - Attach -> fuse 5.0 dtk (turun 0.5 dtk tiap attach berikutnya, floor 1.0)
    - Mash untuk lepas (12 tap, min interval 60 ms); setelah lepas bom cooldown 1.5 dtk
