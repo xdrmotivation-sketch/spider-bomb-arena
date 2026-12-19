@@ -172,12 +172,20 @@
   const CAM_DIR = new THREE.Vector3(1, 1, 1).normalize();
   const CAM_DIST = 110;
   const CAM_BASE = CAM_TARGET.clone().addScaledVector(CAM_DIR, CAM_DIST);
+  const CAM_FWD = CAM_DIR.clone().negate();
+  const CAM_RIGHT = new THREE.Vector3().crossVectors(CAM_FWD, new THREE.Vector3(0, 1, 0)).normalize();
+  const CAM_SCREEN_UP = new THREE.Vector3().crossVectors(CAM_RIGHT, CAM_FWD).normalize();
+  const cameraPan = new THREE.Vector3();
+  let cameraZoom = 1;
+  let baseViewH = 80;
+  let baseViewW = 80;
 
   // Perangkat dengan RAM/CPU terbatas memakai resolusi dan bayangan lebih ringan.
   const lightDevice = (navigator.deviceMemory && navigator.deviceMemory <= 4) || navigator.hardwareConcurrency <= 2;
   const lowGfx = params.get('gfx') === 'low' || (params.get('gfx') !== 'high' && lightDevice);
   const renderer = new THREE.WebGLRenderer({ antialias: !lowGfx, powerPreference: 'high-performance' });
   renderer.setPixelRatio(manualClock ? 0.5 : Math.min(window.devicePixelRatio || 1, lowGfx ? 1 : 1.5));
+  renderer.domElement.style.touchAction = 'none';
   renderer.shadowMap.enabled = !lowGfx;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   $('stage').appendChild(renderer.domElement);
@@ -214,8 +222,10 @@
     const cx = (camBounds.minX + camBounds.maxX) / 2;
     const cy = (camBounds.minY + camBounds.maxY) / 2;
     const mapFill = 0.94;
-    const viewH = Math.max(bh / mapFill, (bw / mapFill) / aspect);
-    const viewW = viewH * aspect;
+    baseViewH = Math.max(bh / mapFill, (bw / mapFill) / aspect);
+    baseViewW = baseViewH * aspect;
+    const viewH = baseViewH / cameraZoom;
+    const viewW = baseViewW / cameraZoom;
     cam.left = cx - viewW / 2; cam.right = cx + viewW / 2;
     cam.top = cy + viewH / 2; cam.bottom = cy - viewH / 2;
     cam.updateProjectionMatrix();
@@ -595,8 +605,9 @@
   const camDriftDir = new THREE.Vector3();
   const Y_AXIS = new THREE.Vector3(0, 1, 0);
   function renderFrame(dt, t) {
+    const viewTarget = CAM_TARGET.clone().add(cameraPan);
     if (screen === 'game' || screen === 'results') {
-      camPos.copy(CAM_BASE);
+      camPos.copy(CAM_BASE).add(cameraPan);
     } else {
       const ang = Math.sin(t * 0.14) * 0.045;
       camDriftDir.copy(CAM_DIR).applyAxisAngle(Y_AXIS, ang);
@@ -616,7 +627,7 @@
       camPos.z += Math.cos(t * 89) * k;
     }
     cam.position.copy(camPos);
-    cam.lookAt(CAM_TARGET);
+    cam.lookAt(viewTarget);
     renderer.render(scene, cam);
   }
 
