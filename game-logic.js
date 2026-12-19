@@ -40,7 +40,7 @@
     BOMB_RADIUS: 1.15,
     BOMB_ATTACH_DIST: 2.1,
     BOMB_ATTACH_OFFSET: 2.2,      // posisi bom saat menempel (di belakang karakter)
-    BOMB_THINK_INTERVAL: 0.2,     // cek ulang target global bila target sudah tidak valid
+    BOMB_THINK_INTERVAL: 0.05,    // pilih ulang target terdekat 20 kali per detik
     BOMB_START_DELAY: 0.6,        // jeda sebelum mulai memburu setelah "MULAI"
 
     FUSE_START: 5.0,
@@ -387,6 +387,7 @@
         wpX: placed[i].x, wpZ: placed[i].z,
         nextWpAt: 0,
         stuckT: 0,
+        idleTime: 0,
         fleeTime: 0,
         wanderAngle: rng() * Math.PI * 2,
         // attach
@@ -486,18 +487,36 @@
     }
 
     function nearestTargetFor(bomb) {
-      let best = -1, bestD = Infinity;
+      let bestFree = -1, bestFreeScore = Infinity;
+      let bestAny = -1, bestAnyScore = Infinity;
       for (let i = 0; i < sim.players.length; i++) {
         const p = sim.players[i];
         if (!p.alive || p.attachedBombId >= 0) continue;
         const dx = p.x - bomb.x, dz = p.z - bomb.z;
         const d2 = dx * dx + dz * dz;
-        if (d2 < bestD - 1e-9 || (Math.abs(d2 - bestD) <= 1e-9 && p.id < best)) {
-          bestD = d2;
-          best = p.id;
+        const edge = Math.min(sim.halfSize - Math.abs(p.x), sim.halfSize - Math.abs(p.z));
+        const cornerPriority = clamp((8 - edge) / 8, 0, 1);
+        const idlePriority = clamp(p.idleTime / 3, 0, 1);
+        const score = d2 * (1 - cornerPriority * 0.32 - idlePriority * 0.38);
+        if (score < bestAnyScore - 1e-9 || (Math.abs(score - bestAnyScore) <= 1e-9 && p.id < bestAny)) {
+          bestAnyScore = score;
+          bestAny = p.id;
+        }
+        let claimed = false;
+        for (let b = 0; b < sim.bombs.length; b++) {
+          const other = sim.bombs[b];
+          if (other.id !== bomb.id && other.state === 'hunt' && other.targetId === p.id) {
+            claimed = true;
+            break;
+          }
+        }
+        if (!claimed && (score < bestFreeScore - 1e-9 || (Math.abs(score - bestFreeScore) <= 1e-9 && p.id < bestFree))) {
+          bestFreeScore = score;
+          bestFree = p.id;
         }
       }
-      return best;
+      // Utamakan pemain yang belum diburu bom lain; fallback jika hanya tersisa satu pemain.
+      return bestFree >= 0 ? bestFree : bestAny;
     }
 
     function attachBomb(bomb, target) {
@@ -664,11 +683,35 @@
       const cur = bomb.field[gz * GRID_N + gx];
       let bestVal = cur >= 0 ? cur : 32767;
       let bx = -1, bz = -1;
-      // 4 tetangga
-      if (gx + 1 < GRID_N) { const v = bomb.field[gz * GRID_N + gx + 1]; if (v >= 0 && v < bestVal) { bestVal = v; bx = gx + 1; bz = gz; } }
-      if (gx - 1 >= 0) { const v = bomb.field[gz * GRID_N + gx - 1]; if (v >= 0 && v < bestVal) { bestVal = v; bx = gx - 1; bz = gz; } }
-      if (gz + 1 < GRID_N) { const v = bomb.field[(gz + 1) * GRID_N + gx]; if (v >= 0 && v < bestVal) { bestVal = v; bx = gx; bz = gz + 1; } }
-      if (gz - 1 >= 0) { const v = bomb.field[(gz - 1) * GRID_N + gx]; if (v >= 0 && v < bestVal) { bestVal = v; bx = gx; bz = gz - 1; } }
+      const neighbors = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (let i = 0; i < neighbors.length; i++) {
+        const nx = gx + neighbors[i][0], nz = gz + neighbors[i][1];
+        if (nx < 0 || nz < 0 || nx >= GRID_N || nz >= GRID_N) continue;
+        const v = bomb.field[nz * GRID_N + nx];
+        if (v >= 0 && v < bestVal) { bestVal = v; bx = nx; bz = nz; }
+      }
+      if (bx < 0 && cur < 0) {
+        let bestEscape = Infinity;
+        for (let r = 1; r <= 4; r++) {
+          for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+            const nx = gx + dx, nz = gz + dz;
+            if (nx < 0 || nz < 0 || nx >= GRID_N || nz >= GRID_N) continue;
+            const v = bomb.field[nz * GRID_N + nx];
+            if (v >= 0 && v + r * 2 < bestEscape) { bestEscape = v + r * 2; bx = nx; bz = nz; }
+          }
+          if (bx >= 0) break;
+        }
+      }
+      if (bx < 0 && cur >= 0) {
+        let fallbackVal = Infinity;
+        for (let i = 0; i < neighbors.length; i++) {
+          const nx = gx + neighbors[i][0], nz = gz + neighbors[i][1];
+          if (nx < 0 || nz < 0 || nx >= GRID_N || nz >= GRID_N) continue;
+          const v = bomb.field[nz * GRID_N + nx];
+          if (v >= 0 && v < fallbackVal) { fallbackVal = v; bx = nx; bz = nz; }
+        }
+      }
       if (bx >= 0) {
         const cx = cellCenter(bx), cz = cellCenter(bz);
         // lookahead kecil: kalau sel berikutnya sudah sejajar, pakai arah sel itu saja (mengurangi patah-patah)
@@ -676,6 +719,19 @@
         const d = Math.hypot(dx, dz);
         if (d > 0.12) return { x: dx / d, z: dz / d };
       }
+      const tx = target.x - bomb.x, tz = target.z - bomb.z;
+      const td = Math.hypot(tx, tz) || 1;
+      const targetDirX = tx / td, targetDirZ = tz / td;
+      let openX = targetDirX, openZ = targetDirZ, openScore = -Infinity;
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4;
+        const dx = Math.sin(a), dz = Math.cos(a);
+        if (!pointBlocked(sim, bomb.x + dx * 2.2, bomb.z + dz * 2.2, c.BOMB_RADIUS)) {
+          const score = dx * targetDirX + dz * targetDirZ;
+          if (score > openScore) { openScore = score; openX = dx; openZ = dz; }
+        }
+      }
+      if (openScore > -Infinity) return { x: openX, z: openZ };
       const dx = target.x - bomb.x, dz = target.z - bomb.z;
       const d = Math.hypot(dx, dz) || 1;
       return { x: dx / d, z: dz / d };
@@ -713,7 +769,7 @@
 
         case 'hunt': {
           if (sim.time >= bomb.nextThink || bomb.targetId < 0) {
-            // Re-target setiap 0.2 dtk agar pemain yang lebih dekat ikut dikejar.
+            // Re-target setiap 0.05 dtk agar pemain terdekat selalu bisa diambil alih.
             bomb.targetId = nearestTargetFor(bomb);
             bomb.nextThink = sim.time + c.BOMB_THINK_INTERVAL;
           }
@@ -1040,6 +1096,12 @@
       for (let i = 1; i < sim.players.length; i++) {
         const p = sim.players[i];
         if (p.alive) updateBot(p, dt);
+      }
+      for (let i = 0; i < sim.players.length; i++) {
+        const p = sim.players[i];
+        if (!p.alive) continue;
+        if (Math.hypot(p.vx, p.vz) < 1.2) p.idleTime += dt;
+        else p.idleTime = Math.max(0, p.idleTime - dt * 2);
       }
       for (let b = 0; b < sim.bombs.length; b++) {
         updateBomb(sim.bombs[b], dt);
