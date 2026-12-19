@@ -627,6 +627,11 @@
   let playerName = 'Pemain';
   let lobbyTimer = null;
   let lobbyReady = false;
+  let roomPeer = null;
+  let roomConn = null;
+  let roomConnections = [];
+  let roomPlayers = [];
+  let roomIsHost = false;
   let gameBotCount = 9;
   let pendingResults = false;
   let resultsAt = 0;
@@ -900,6 +905,112 @@
     if (lobbyTimer) { clearInterval(lobbyTimer); lobbyTimer = null; }
   }
 
+  function closeRoomTransport() {
+    for (let i = 0; i < roomConnections.length; i++) {
+      try { roomConnections[i].close(); } catch (e) {}
+    }
+    roomConnections = [];
+    if (roomConn) { try { roomConn.close(); } catch (e) {} roomConn = null; }
+    if (roomPeer) { try { roomPeer.destroy(); } catch (e) {} roomPeer = null; }
+    roomPlayers = [];
+    roomIsHost = false;
+  }
+
+  function roomPeerId(code) { return 'sba-room-' + code.toLowerCase(); }
+
+  function renderLobbyPlayers() {
+    const list = $('lobby-list');
+    list.innerHTML = '';
+    for (let i = 0; i < roomPlayers.length; i++) {
+      const p = roomPlayers[i];
+      const badge = p.host ? 'HOST' : (roomPeer && p.id === roomPeer.id ? 'KAMU' : 'PLAYER');
+      list.appendChild(makeSeat(p.name, lookOf(i).css, badge));
+    }
+    const seats = Math.max(10, Math.min(50, roomPlayers.length + 9));
+    for (let i = roomPlayers.length; i < seats; i++) {
+      const empty = document.createElement('div');
+      empty.className = 'seat empty';
+      empty.textContent = 'Menunggu pemain undangan';
+      list.appendChild(empty);
+    }
+    $('lobby-n').textContent = String(roomPlayers.length);
+  }
+
+  function sendLobbyState() {
+    const msg = { type: 'room-state', code: roomCode, players: roomPlayers.slice() };
+    for (let i = 0; i < roomConnections.length; i++) {
+      const c = roomConnections[i];
+      if (c && c.open) { try { c.send(msg); } catch (e) {} }
+    }
+    renderLobbyPlayers();
+  }
+
+  function roomErrorMessage(err) {
+    const type = err && (err.type || err.message) || '';
+    if (/unavailable|not found|peer-unavailable/i.test(type)) return 'Room tidak ditemukan. Minta host membuat room baru dan kirim kode terbaru.';
+    if (/taken|unavailable-id/i.test(type)) return 'Kode room sedang dipakai. Buat kode room baru.';
+    return 'Koneksi room gagal. Periksa internet lalu coba lagi.';
+  }
+
+  function handleHostConnection(conn) {
+    roomConnections.push(conn);
+    conn.on('data', function (msg) {
+      if (!msg || msg.type !== 'join') return;
+      const name = GL.sanitizeName(msg.name || 'Pemain');
+      const old = roomPlayers.find(function (p) { return p.id === conn.peer; });
+      if (!old) roomPlayers.push({ id: conn.peer, name: name, host: false });
+      conn.send({ type: 'room-state', code: roomCode, players: roomPlayers.slice() });
+      sendLobbyState();
+    });
+    conn.on('close', function () {
+      roomConnections = roomConnections.filter(function (c) { return c !== conn; });
+      roomPlayers = roomPlayers.filter(function (p) { return p.id !== conn.peer; });
+      sendLobbyState();
+    });
+  }
+
+  function connectRoom(code, isHost, name) {
+    closeRoomTransport();
+    if (typeof window.Peer !== 'function') {
+      toast('Layanan room online belum termuat. Muat ulang halaman.', 'warn', 3000);
+      return;
+    }
+    roomCode = code;
+    roomIsHost = isHost;
+    const peer = isHost ? new window.Peer(roomPeerId(code)) : new window.Peer();
+    roomPeer = peer;
+    peer.on('error', function (err) {
+      if (screen !== 'lobby' && screen !== 'menu') return;
+      closeRoomTransport();
+      toast(roomErrorMessage(err), 'warn', 3500);
+    });
+    peer.on('open', function () {
+      if (isHost) {
+        roomPlayers = [{ id: peer.id, name: name, host: true }];
+        openLobby(code, false, true);
+        return;
+      }
+      const conn = peer.connect(roomPeerId(code), { reliable: true });
+      roomConn = conn;
+      conn.on('open', function () { conn.send({ type: 'join', name: name }); });
+      conn.on('data', function (msg) {
+        if (!msg || msg.type !== 'room-state' || msg.code !== code) return;
+        roomPlayers = msg.players || [];
+        if (screen !== 'lobby') openLobby(code, true, false);
+        else renderLobbyPlayers();
+        $('lobby-status').textContent = 'Terhubung ke room host · ' + roomPlayers.length + ' pemain.';
+      });
+      conn.on('close', function () {
+        if (screen === 'lobby') {
+          closeRoomTransport();
+          toast('Koneksi host terputus. Gabung ulang dengan kode room.', 'warn', 3000);
+          enterMenu();
+        }
+      });
+    });
+    if (isHost) peer.on('connection', handleHostConnection);
+  }
+
   function makeSeat(name, css, badge) {
     const isHost = badge === 'HOST';
     const seat = document.createElement('div');
@@ -913,7 +1024,7 @@
     return seat;
   }
 
-  function openLobby(code, joinMode) {
+  function openLobby(code, joinMode, isHost) {
     stopLobbyFill();
     if (suddenBannerTimer) { clearTimeout(suddenBannerTimer); suddenBannerTimer = null; }
     roomCode = code;
@@ -928,18 +1039,11 @@
     const list = $('lobby-list'); list.innerHTML = '';
     lobbyReady = false;
     $('btn-start').disabled = true;
-    $('btn-start').textContent = 'Server Online Belum Tersedia';
-    $('lobby-n').textContent = '1';
-    $('lobby-status').textContent = joinMode
-      ? 'Kode undangan terbaca di perangkat ini. Pemain lain perlu server online agar bisa masuk ke room yang sama.'
-      : 'Room undangan dibuat di perangkat ini. Server online diperlukan agar teman dapat bergabung.';
-    list.appendChild(makeSeat(playerName, lookOf(0).css, joinMode ? 'KAMU' : 'HOST'));
-    for (let i = 0; i < 9; i++) {
-      const empty = document.createElement('div');
-      empty.className = 'seat empty';
-      empty.textContent = 'Menunggu pemain undangan';
-      list.appendChild(empty);
-    }
+    $('btn-start').textContent = 'Mode multiplayer segera tersedia';
+    $('lobby-status').textContent = isHost
+      ? 'Room online dibuat. Bagikan kode ini kepada teman.'
+      : 'Terhubung ke room host.';
+    renderLobbyPlayers();
   }
 
   function resetBombTimerTexts() {
@@ -951,6 +1055,7 @@
 
   function enterMenu() {
     stopLobbyFill();
+    closeRoomTransport();
     if (suddenBannerTimer) { clearTimeout(suddenBannerTimer); suddenBannerTimer = null; }
     if (elimAutoTimer) { clearTimeout(elimAutoTimer); elimAutoTimer = null; }
     screen = 'menu';
@@ -1161,7 +1266,7 @@
       sfx.unlock(); sfx.click();
       const nm = getName(); if (!nm) return;
       playerName = nm;
-      openLobby(GL.randomRoomCode((Date.now() ^ ((Math.random() * 0xffffffff) >>> 0)) >>> 0), false);
+      connectRoom(GL.randomRoomCode((Date.now() ^ ((Math.random() * 0xffffffff) >>> 0)) >>> 0), true, playerName);
     }
     function startSolo() {
       sfx.unlock(); sfx.click();
@@ -1181,7 +1286,8 @@
         toast('Kode room harus 6 karakter (huruf/angka).', 'warn', 2000); inpCode.focus(); return;
       }
       playerName = nm;
-      openLobby(code, true);
+      toast('Mencari host room ' + code + '…', '', 1800);
+      connectRoom(code, false, playerName);
     }
     $('btn-create').addEventListener('click', startSolo);
     $('btn-invite').addEventListener('click', createRoom);

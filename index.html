@@ -482,7 +482,7 @@
         <input id="inp-code" class="inp code" maxlength="6" placeholder="KODE6" autocomplete="off" spellcheck="false">
         <button id="btn-join" class="btn">Gabung</button>
       </div>
-      <div class="menu-note">Solo: pilih bot yang ikut. Room undangan tidak menambah bot; perlu server online untuk menghubungkan pemain dari perangkat lain.</div>
+      <div class="menu-note">Solo: pilih bot yang ikut. Room undangan sekarang terhubung online lewat kode yang sama; semua perangkat harus tersambung ke internet.</div>
     </div>
     <div class="how">
       <div class="how-item"><b>1 · Bergerak</b><span>WASD / panah (desktop) atau joystick (HP). Bom mengejar pemain terdekat.</span></div>
@@ -504,7 +504,7 @@
           <button class="btn small" id="btn-copy-code">Salin Kode</button>
           <button class="btn small" id="btn-share-code">Bagikan</button>
         </div>
-        <div class="menu-note">Room pemain tanpa bot · bagikan kode kepada teman. Koneksi antarperangkat perlu server online.</div>
+        <div class="menu-note">Room pemain tanpa bot · semua perangkat dengan kode ini melihat room yang sama.</div>
       </div>
       <div class="lobby-count"><b id="lobby-n">1</b><span> / 50</span><small>pemain · tanpa bot</small></div>
     </div>
@@ -548,6 +548,7 @@
 <script src="spider-bomb-model.js"></script>
 <script src="character-model.js"></script>
 <script src="game-logic.js"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="game.js"></script>
 </body>
 </html>
