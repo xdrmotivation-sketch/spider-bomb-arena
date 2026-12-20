@@ -304,8 +304,6 @@
   const CAM_FWD = CAM_DIR.clone().negate();
   const CAM_RIGHT = new THREE.Vector3().crossVectors(CAM_FWD, new THREE.Vector3(0, 1, 0)).normalize();
   const CAM_SCREEN_UP = new THREE.Vector3().crossVectors(CAM_RIGHT, CAM_FWD).normalize();
-  const cameraPan = new THREE.Vector3();
-  let cameraZoom = 1;
   let baseViewH = 80;
   let baseViewW = 80;
 
@@ -364,8 +362,8 @@
     const mapFill = 0.94;
     baseViewH = Math.max(bh / mapFill, (bw / mapFill) / aspect);
     baseViewW = baseViewH * aspect;
-    const viewH = baseViewH / cameraZoom;
-    const viewW = baseViewW / cameraZoom;
+    const viewH = baseViewH;
+    const viewW = baseViewW;
     cam.left = cx - viewW / 2; cam.right = cx + viewW / 2;
     cam.top = cy + viewH / 2; cam.bottom = cy - viewH / 2;
     cam.updateProjectionMatrix();
@@ -1446,10 +1444,10 @@
   const camDriftDir = new THREE.Vector3();
   function renderFrame(dt, t) {
     const inGame = screen === 'game' || screen === 'results';
-    const viewTarget = CAM_TARGET.clone().add(cameraPan);
+    const viewTarget = CAM_TARGET.clone();
     if (inGame) {
       // Kamera mengorbit arena; dinding tetap tegak dan tampilan 120° terasa natural.
-      camPos.copy(CAM_BASE).sub(CAM_TARGET).applyAxisAngle(Y_AXIS, cameraRotation).add(CAM_TARGET).add(cameraPan);
+      camPos.copy(CAM_BASE).sub(CAM_TARGET).applyAxisAngle(Y_AXIS, cameraRotation).add(CAM_TARGET);
     } else {
       const ang = Math.sin(t * 0.14) * 0.045;
       camDriftDir.copy(CAM_DIR).applyAxisAngle(Y_AXIS, cameraRotation + ang);
@@ -2120,21 +2118,8 @@
   joyEl.addEventListener('pointercancel', endJoy);
   joyEl.addEventListener('lostpointercapture', endJoy);
 
-  // Kontrol kamera map: drag untuk menggeser, wheel/pinch untuk zoom.
-  function setCameraZoom(next) {
-    cameraZoom = clamp(next, 0.65, 2.4);
-    fitCamera();
-  }
-  function panCamera(dx, dy) {
-    const scale = baseViewH / Math.max(1, renderer.domElement.clientHeight);
-    const right = CAM_RIGHT.clone().applyAxisAngle(Y_AXIS, cameraRotation);
-    const screenUp = CAM_SCREEN_UP.clone().applyAxisAngle(Y_AXIS, cameraRotation);
-    cameraPan.addScaledVector(right, -dx * scale);
-    cameraPan.addScaledVector(screenUp, dy * scale);
-    cameraPan.x = clamp(cameraPan.x, -48, 48);
-    cameraPan.y = clamp(cameraPan.y, -24, 24);
-    cameraPan.z = clamp(cameraPan.z, -48, 48);
-  }
+  // Kontrol peta: hanya swipe horizontal untuk memutar 120°. Kamera tidak
+  // bisa di-zoom atau digeser; fokus tetap di tengah arena.
   function changeCameraRotation(delta, persist) {
     if (delta) {
       cameraRotation = (cameraRotation + delta) % (Math.PI * 2);
@@ -2149,63 +2134,35 @@
     changeCameraRotation(direction * Math.PI * 2 / 3, true);
     sfx.click();
   }
-  const cameraPointers = new Map();
-  let cameraDrag = null;
-  let cameraPinchDistance = 0;
-  renderer.domElement.addEventListener('wheel', function (e) {
-    if (screen !== 'game' && screen !== 'results') return;
-    e.preventDefault();
-    setCameraZoom(cameraZoom * Math.exp(-e.deltaY * 0.0015));
-  }, { passive: false });
+  let cameraPointer = null;
+  const cameraTouches = new Set();
   renderer.domElement.addEventListener('pointerdown', function (e) {
     if (screen !== 'game' && screen !== 'results') return;
-    cameraPointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
-    try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
-    if (cameraPointers.size === 1) {
-      cameraDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, mode: '', rotated: false };
-      cameraPinchDistance = 0;
-    } else if (cameraPointers.size >= 2) {
-      const ps = Array.from(cameraPointers.values());
-      cameraPinchDistance = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
-      cameraDrag = null;
+    cameraTouches.add(e.pointerId);
+    if (cameraTouches.size === 1) {
+      cameraPointer = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, rotated: false };
+    } else {
+      // Dua jari (pinch) tidak lagi mengubah kamera sama sekali.
+      cameraPointer = null;
     }
+    try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
   });
   renderer.domElement.addEventListener('pointermove', function (e) {
-    const p = cameraPointers.get(e.pointerId);
-    if (!p) return;
-    const previousX = p.x, previousY = p.y;
-    p.x = e.clientX; p.y = e.clientY;
-    if (cameraPointers.size >= 2) {
-      const ps = Array.from(cameraPointers.values());
-      const distance = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
-      if (cameraPinchDistance > 1 && distance > 1) setCameraZoom(cameraZoom * distance / cameraPinchDistance);
-      cameraPinchDistance = distance;
-      return;
-    }
-    if (!cameraDrag || cameraDrag.id !== e.pointerId) return;
-    const dx = e.clientX - previousX, dy = e.clientY - previousY;
-    const totalX = e.clientX - cameraDrag.x, totalY = e.clientY - cameraDrag.y;
-    if (Math.hypot(totalX, totalY) > 5) cameraDrag.moved = true;
-    if (!cameraDrag.moved) return;
-    if (!cameraDrag.mode) {
-      cameraDrag.mode = e.pointerType !== 'mouse' && Math.abs(totalX) > Math.abs(totalY) * 1.15 ? 'rotate' : 'pan';
-    }
-    if (cameraDrag.mode === 'rotate') {
-      // Swipe horizontal memutar peta tepat 120°, bukan putaran bebas.
-      if (!cameraDrag.rotated && Math.abs(totalX) >= 30) {
-        cameraDrag.rotated = true;
-        rotateMap(totalX > 0 ? 1 : -1);
-      }
-    } else {
-      panCamera(dx, dy);
+    if (!cameraPointer || cameraPointer.id !== e.pointerId || cameraTouches.size !== 1) return;
+    const totalX = e.clientX - cameraPointer.x, totalY = e.clientY - cameraPointer.y;
+    if (Math.hypot(totalX, totalY) > 5) cameraPointer.moved = true;
+    if (!cameraPointer.moved) return;
+    if (!cameraPointer.rotated &&
+        Math.abs(totalX) >= 30 && Math.abs(totalX) > Math.abs(totalY) * 1.15) {
+      cameraPointer.rotated = true;
+      rotateMap(totalX > 0 ? 1 : -1);
     }
     e.preventDefault();
   });
   function endCameraPointer(e) {
-    const wasClick = cameraDrag && cameraDrag.id === e.pointerId && !cameraDrag.moved && e.pointerType === 'mouse';
-    cameraPointers.delete(e.pointerId);
-    if (cameraPointers.size < 2) cameraPinchDistance = 0;
-    cameraDrag = null;
+    const wasClick = e && cameraPointer && cameraPointer.id === e.pointerId && !cameraPointer.moved && e.pointerType === 'mouse';
+    if (e) cameraTouches.delete(e.pointerId);
+    cameraPointer = null;
     if (wasClick && screen === 'game') { sfx.unlock(); doMash(); }
   }
   renderer.domElement.addEventListener('pointerup', endCameraPointer);
