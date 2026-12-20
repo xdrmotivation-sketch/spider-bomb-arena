@@ -285,6 +285,7 @@
   scene.background = new THREE.Color(0x0b0f17);
 
   const cam = new THREE.OrthographicCamera(-40, 40, 40, -40, 1, 400);
+  const tpCam = new THREE.PerspectiveCamera(60, 1, 0.1, 400);
   const CAM_TARGET = new THREE.Vector3(0, 0.6, 0);
   const CAM_DIR = new THREE.Vector3(1, 1, 1).normalize();
   const CAM_DIST = 110;
@@ -367,6 +368,8 @@
     cam.left = cx - viewW / 2; cam.right = cx + viewW / 2;
     cam.top = cy + viewH / 2; cam.bottom = cy - viewH / 2;
     cam.updateProjectionMatrix();
+    tpCam.aspect = aspect;
+    tpCam.updateProjectionMatrix();
     if (lastRenderW !== window.innerWidth || lastRenderH !== window.innerHeight) {
       lastRenderW = window.innerWidth; lastRenderH = window.innerHeight;
       renderer.setSize(window.innerWidth, window.innerHeight);
@@ -1426,6 +1429,10 @@
     if (!p.alive) { ownGroup.visible = false; return; }
     ownGroup.visible = true;
     ownGroup.position.set(p.x, 0, p.z);
+    // Di kamera orang ketiga, penanda panah/label di atas kepala tidak perlu
+    // karena kamera sudah mengikuti karakter sendiri.
+    ownArrow.visible = false;
+    ownLabel.visible = false;
     const attached = p.attachedBombId >= 0;
     const col = attached ? 0xff5548 : 0x5fd0f5;
     ownRingMat.color.setHex(col); ownPulseMat.color.setHex(col);
@@ -1442,17 +1449,77 @@
   function addShake(amp, dur) { shakeAmp = Math.max(shakeAmp, amp); shakeDur = dur || 0.35; shakeT = Math.max(shakeT, shakeDur); }
   const camPos = new THREE.Vector3();
   const camDriftDir = new THREE.Vector3();
-  function renderFrame(dt, t) {
-    const inGame = screen === 'game' || screen === 'results';
-    const viewTarget = CAM_TARGET.clone();
-    if (inGame) {
-      // Kamera mengorbit arena; dinding tetap tegak dan tampilan 120° terasa natural.
-      camPos.copy(CAM_BASE).sub(CAM_TARGET).applyAxisAngle(Y_AXIS, cameraRotation).add(CAM_TARGET);
-    } else {
-      const ang = Math.sin(t * 0.14) * 0.045;
-      camDriftDir.copy(CAM_DIR).applyAxisAngle(Y_AXIS, cameraRotation + ang);
-      camPos.copy(CAM_TARGET).addScaledVector(camDriftDir, CAM_DIST);
+
+  // Kamera orang ketiga untuk gameplay: perspektif, mengikuti pemain dari
+  // belakang. Dinding arena hanya setinggi 3 unit sehingga kamera yang lebih
+  // tinggi tetap melihat karakter dengan jelas di atas labirin.
+  const TP_FOV = 60;
+  const TP_DIST = 12.5;
+  const TP_HEIGHT = 8.2;
+  const TP_LOOK_AHEAD = 5.0;
+  const TP_LOOK_Y = 3.2;
+  const TP_CAM_BOUND = W / 2 + 4;
+  const tpLook = new THREE.Vector3();
+  const tpDesired = new THREE.Vector3();
+  const tpFocusPos = new THREE.Vector3();
+  let tpFocusIdx = 0, tpFocusInit = false;
+
+  function pickThirdPersonIndex(activeSim) {
+    const players = activeSim.players;
+    if (players[0] && players[0].alive) return 0;
+    if (tpFocusIdx > 0 && players[tpFocusIdx] && players[tpFocusIdx].alive) return tpFocusIdx;
+    let best = -1, bestD = Infinity;
+    const fx = tpFocusPos.x, fz = tpFocusPos.z;
+    for (let i = 1; i < players.length; i++) {
+      const p = players[i];
+      if (!p.alive) continue;
+      const d = Math.hypot(p.x - fx, p.z - fz);
+      if (d < bestD) { bestD = d; best = i; }
     }
+    if (best < 0) {
+      for (let i = 0; i < players.length; i++) if (players[i] && players[i].alive) return i;
+    }
+    return best >= 0 ? best : 0;
+  }
+
+  function updateThirdPersonCamera(dt, activeSim) {
+    const nextIdx = pickThirdPersonIndex(activeSim);
+    const p = activeSim.players[nextIdx];
+    if (!p) return false;
+    if (nextIdx !== tpFocusIdx || !tpFocusInit) {
+      tpFocusIdx = nextIdx;
+      tpFocusPos.set(p.x, 0, p.z);
+      tpFocusInit = true;
+    } else {
+      const smooth = 1 - Math.exp(-Math.max(0, dt) * 16);
+      tpFocusPos.x += (p.x - tpFocusPos.x) * smooth;
+      tpFocusPos.z += (p.z - tpFocusPos.z) * smooth;
+    }
+    // Arah pandang sama dengan arah "atas-layar" kamera isometrik lama, jadi
+    // tombol/swipe putar 120° kini mengorbit kamera orang ketiga.
+    const yaw = cameraRotation - Math.PI * 0.75;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const offX = -fx * TP_DIST, offZ = -fz * TP_DIST;
+    tpDesired.set(tpFocusPos.x + offX, TP_HEIGHT, tpFocusPos.z + offZ);
+    // Jangan biarkan kamera masuk ke hutan/puing di luar dinding arena; kecilkan
+    // jarak secara radial agar arah pandang tetap lurus dengan arah gerak.
+    let boundT = 1;
+    if (offX > 1e-4 && tpDesired.x > TP_CAM_BOUND) boundT = Math.min(boundT, (TP_CAM_BOUND - tpFocusPos.x) / offX);
+    else if (offX < -1e-4 && tpDesired.x < -TP_CAM_BOUND) boundT = Math.min(boundT, (-TP_CAM_BOUND - tpFocusPos.x) / offX);
+    if (offZ > 1e-4 && tpDesired.z > TP_CAM_BOUND) boundT = Math.min(boundT, (TP_CAM_BOUND - tpFocusPos.z) / offZ);
+    else if (offZ < -1e-4 && tpDesired.z < -TP_CAM_BOUND) boundT = Math.min(boundT, (-TP_CAM_BOUND - tpFocusPos.z) / offZ);
+    boundT = clamp(boundT, 0.25, 1);
+    if (boundT < 1) {
+      tpDesired.x = tpFocusPos.x + offX * boundT;
+      tpDesired.z = tpFocusPos.z + offZ * boundT;
+    }
+    const actualDist = Math.hypot(tpDesired.x - tpFocusPos.x, tpDesired.z - tpFocusPos.z);
+    const ahead = TP_LOOK_AHEAD * clamp(actualDist / TP_DIST, 0.35, 1);
+    tpLook.set(tpFocusPos.x + fx * ahead, TP_LOOK_Y, tpFocusPos.z + fz * ahead);
+    return true;
+  }
+
+  function renderFrame(dt, t) {
     let k = 0;
     if (shakeT > 0) {
       shakeT = Math.max(0, shakeT - dt);
@@ -1461,6 +1528,34 @@
       if (shakeT <= 0) shakeAmp = 0;
     }
     if (attachUiOn && screen === 'game') k += 0.055;
+
+    if (screen === 'game' && sim && updateThirdPersonCamera(dt, sim)) {
+      if (k > 0) {
+        const s = k * 0.7;
+        tpCam.position.set(
+          tpDesired.x + Math.sin(t * 97) * s,
+          tpDesired.y + Math.sin(t * 113 + 1.3) * s * 0.6,
+          tpDesired.z + Math.cos(t * 89) * s
+        );
+      } else {
+        tpCam.position.copy(tpDesired);
+      }
+      tpCam.up.set(0, 1, 0);
+      tpCam.lookAt(tpLook);
+      renderer.render(scene, tpCam);
+      return;
+    }
+
+    const inGame = screen === 'game' || screen === 'results';
+    const viewTarget = CAM_TARGET.clone();
+    if (inGame) {
+      // Kamera menu/hasil tetap isometrik mengorbit arena.
+      camPos.copy(CAM_BASE).sub(CAM_TARGET).applyAxisAngle(Y_AXIS, cameraRotation).add(CAM_TARGET);
+    } else {
+      const ang = Math.sin(t * 0.14) * 0.045;
+      camDriftDir.copy(CAM_DIR).applyAxisAngle(Y_AXIS, cameraRotation + ang);
+      camPos.copy(CAM_TARGET).addScaledVector(camDriftDir, CAM_DIST);
+    }
     if (k > 0) {
       camPos.x += Math.sin(t * 97) * k;
       camPos.y += Math.sin(t * 113 + 1.3) * k * 0.6;
@@ -1961,6 +2056,7 @@
     $('phase-badge').classList.add('hidden');
     $('whiteflash').classList.remove('go');
     ownGroup.visible = false;
+    tpFocusIdx = 0; tpFocusInit = false;
     visHalf = 60; shrinkFlash = 0;
     applyWalls(FRAGS.map(function (_, i) { return i; }));
     resetBombTimerTexts();
@@ -1983,6 +2079,7 @@
     resetAttachUi();
     hudCache = {}; cdLast = ''; attachUiOn = false; pendingResults = false; resultsShown = false;
     debugAttachDone = false;
+    tpFocusIdx = 0; tpFocusInit = false;
     // ?seed=123 di URL membuat ronde deterministik walau dimulai lewat tombol lobby (tes/debug)
     const urlSeed = parseInt(params.get('seed'), 10);
     const seed = (seedOverride != null) ? (seedOverride >>> 0)
@@ -2065,8 +2162,9 @@
     if (document.hidden) { keysReset(); acc = 0; lastTs = 0; }
   });
 
-  // WASD / panah / joystick relatif terhadap layar, termasuk setelah peta diputar.
-  // Input layar dipetakan ke bidang tanah (x,z) dengan proyeksi balik kamera isometrik.
+  // WASD / panah / joystick relatif terhadap layar kamera orang ketiga.
+  // W bergerak menjauh dari kamera, D ke kanan-layar; tombol putar 120°
+  // mengorbit kamera sehingga arah gerak ikut berputar.
   function readInput() {
     let sx = 0, sy = 0;
     if (keys['KeyW'] || keys['ArrowUp']) sy += 1;
@@ -2078,17 +2176,12 @@
     const amount = Math.min(1, screenLen);
     if (screenLen < 1e-6) { input.x = 0; input.z = 0; return; }
     sx /= screenLen; sy /= screenLen;
-    // Proyeksi balik layar isometrik ke bidang tanah. Sumbu atas layar tampak
-    // lebih pendek 1/sqrt(3), jadi kompensasi agar arah gerak sama dengan input.
-    const upAmount = Math.sqrt(3) * sy;
-    let wx = sx - upAmount;
-    let wz = -sx - upAmount;
-    const wl = Math.hypot(wx, wz) || 1;
-    wx /= wl; wz /= wl;
-    // Putar vektor tanah mengikuti orbit kamera supaya kontrol tetap relatif layar.
-    const cr = Math.cos(cameraRotation), sr = Math.sin(cameraRotation);
-    input.x = (wx * cr + wz * sr) * amount;
-    input.z = (-wx * sr + wz * cr) * amount;
+    const yaw = cameraRotation - Math.PI * 0.75;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    // Kanan-layar = arah pandang x atas.
+    const rx = -fz, rz = fx;
+    input.x = (sx * rx + sy * fx) * amount;
+    input.z = (sx * rz + sy * fz) * amount;
   }
 
   function updateJoy(e) {
