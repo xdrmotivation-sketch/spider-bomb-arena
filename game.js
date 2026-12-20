@@ -2768,10 +2768,13 @@
     if (!cameraPointer.moved) return;
     const now = perfNow();
     const dtm = Math.max(0.008, Math.min(0.12, (now - cameraPointer.lastT) / 1000));
-    const instVel = clamp((dx * cameraPointer.sens) / dtm, -11, 11);
+    // Geseran layar menentukan arah orbit yang terlihat: geser kanan memutar
+    // tampilan ke kanan dan geser kiri ke kiri.
+    const orbitDelta = -dx * cameraPointer.sens;
+    const instVel = clamp(orbitDelta / dtm, -11, 11);
     cameraPointer.vel += (instVel - cameraPointer.vel) * 0.42;
     cameraPointer.lastT = now;
-    cameraTarget = normAngle(cameraTarget + dx * cameraPointer.sens);
+    cameraTarget = normAngle(cameraTarget + orbitDelta);
     markCameraDirty();
     if (screen !== 'game') fitCamera();
     e.preventDefault();
