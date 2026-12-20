@@ -30,16 +30,16 @@
     BOT_MAX_SPEED: 0.985,
 
     BOMB_COUNT: 2,
-    BOMB_SPEED: 9.8,              // bom sedikit lebih cepat dari langkah awal pemain
+    BOMB_SPEED: 11.2,             // bom sedikit lebih cepat dari pemain agar bisa mengejar target
     BOMB_SPEED_STEP: 0.5,         // kenaikan setelah berhasil dilepas
     BOMB_MAX_SPEED_BONUS: 2.0,    // maksimum PLAYER_SPEED + 2
     BOMB_ACCEL: 32,
     BOMB_THROW_DISTANCE: 1.8,
     BOMB_THROW_DURATION: 0.24,
     BOMB_THROW_HEIGHT: 1.15,
-    BOMB_RADIUS: 1.80,
-    BOMB_ATTACH_DIST: 2.90,
-    BOMB_ATTACH_OFFSET: 2.92,     // posisi bom saat menempel (di belakang karakter)
+    BOMB_RADIUS: 1.90,
+    BOMB_ATTACH_DIST: 2.55,
+    BOMB_ATTACH_OFFSET: 1.62,     // posisi bom saat menempel (menempel di punggung/dada)
     BOMB_THINK_INTERVAL: 0.05,    // pilih ulang target terdekat 20 kali per detik
     BOMB_START_DELAY: 0.6,        // jeda sebelum mulai memburu setelah "MULAI"
 
@@ -856,7 +856,7 @@
           const tgt = sim.players[bomb.targetId];
           const distBefore = Math.hypot(tgt.x - bomb.x, tgt.z - bomb.z);
           if (distBefore <= c.BOMB_ATTACH_DIST &&
-              losClear(sim, bomb.x, bomb.z, tgt.x, tgt.z, c.BOMB_RADIUS * 0.5)) {
+              losClear(sim, bomb.x, bomb.z, tgt.x, tgt.z, 0.05)) {
             attachBomb(bomb, tgt);
             break;
           }
@@ -888,7 +888,7 @@
           bomb.yaw = angleLerp(bomb.yaw, Math.atan2(dir.x, dir.z), 10 * dt);
           const distAfter = Math.hypot(tgt.x - bomb.x, tgt.z - bomb.z);
           if (distAfter <= c.BOMB_ATTACH_DIST &&
-              losClear(sim, bomb.x, bomb.z, tgt.x, tgt.z, c.BOMB_RADIUS * 0.5)) {
+              losClear(sim, bomb.x, bomb.z, tgt.x, tgt.z, 0.05)) {
             attachBomb(bomb, tgt);
           }
           break;
@@ -918,7 +918,7 @@
             break;
           }
           bomb.x = safePos.x; bomb.z = safePos.z;
-          bomb.yaw = target.yaw;
+          bomb.yaw = Math.atan2(target.x - bomb.x, target.z - bomb.z);
           bomb.fuse -= dt;
           if (bomb.fuse <= 0) {
             bomb.fuse = 0;

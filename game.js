@@ -1703,7 +1703,7 @@
     const ring = new THREE.Mesh(new THREE.RingGeometry(3.2, 3.75, 56), ringMat);
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.07; g.add(ring);
     scene.add(g);
-    return { g: g, u: u, ring: ring, ringMat: ringMat, timerStr: '5.0', scaleVis: 1, prevState: '' };
+    return { g: g, u: u, ring: ring, ringMat: ringMat, timerStr: '5.0', scaleVis: 1, prevState: '', yVis: 0 };
   }
   const bombs = [makeBombVis(), makeBombVis()];
 
@@ -1862,6 +1862,10 @@
       const smooth = 1 - Math.exp(-Math.max(0, dt) * 25);
       g.position.x += (x - g.position.x) * smooth;
       g.position.z += (z - g.position.z) * smooth;
+      // Saat menempel, badan bom diangkat ke punggung/dada karakter.
+      const yTarget = state === 'attached' ? 1.28 : 0;
+      vis.yVis += (yTarget - vis.yVis) * (1 - Math.exp(-Math.max(0, dt) * 16));
+      g.position.y = vis.yVis;
       let yawDelta = (yaw - g.rotation.y + Math.PI * 3) % (Math.PI * 2) - Math.PI;
       g.rotation.y += yawDelta * smooth;
       ring.rotation.z = t * 0.6;
@@ -2657,7 +2661,7 @@
     }
     shrinkFlash = 0; visHalf = sim.baseHalf; acc = 0;
     applyWalls(sim.wallIds.slice());
-    for (let b = 0; b < bombs.length; b++) { bombs[b].prevState = ''; bombs[b].scaleVis = 1; bombs[b].timerStr = ''; }
+    for (let b = 0; b < bombs.length; b++) { bombs[b].prevState = ''; bombs[b].scaleVis = 1; bombs[b].timerStr = ''; bombs[b].yVis = 0; bombs[b].g.position.y = 0; }
     updateBombPads();
     $('timer-pill').classList.remove('sudden');
     $('phase-badge').classList.add('hidden');
