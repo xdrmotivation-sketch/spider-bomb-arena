@@ -21,25 +21,25 @@
     ARENA_HALF: 60,
     WALL_H: 3,
 
-    PLAYER_SPEED: 9.2,
-    PLAYER_ACCEL: 34,
-    PLAYER_BRAKE: 44,
-    PLAYER_RADIUS: 0.62,
+    PLAYER_SPEED: 10.8,
+    PLAYER_ACCEL: 40,
+    PLAYER_BRAKE: 50,
+    PLAYER_RADIUS: 0.82,
 
     BOT_MIN_SPEED: 0.90,          // pengali PLAYER_SPEED (bot lebih lambat sedikit dari pemain)
     BOT_MAX_SPEED: 0.985,
 
     BOMB_COUNT: 2,
-    BOMB_SPEED: 8.3,              // kecepatan awal, 90% PLAYER_SPEED
+    BOMB_SPEED: 9.8,              // bom sedikit lebih cepat dari langkah awal pemain
     BOMB_SPEED_STEP: 0.5,         // kenaikan setelah berhasil dilepas
     BOMB_MAX_SPEED_BONUS: 2.0,    // maksimum PLAYER_SPEED + 2
-    BOMB_ACCEL: 25,
+    BOMB_ACCEL: 32,
     BOMB_THROW_DISTANCE: 1.8,
     BOMB_THROW_DURATION: 0.24,
     BOMB_THROW_HEIGHT: 1.15,
-    BOMB_RADIUS: 1.15,
-    BOMB_ATTACH_DIST: 2.1,
-    BOMB_ATTACH_OFFSET: 2.2,      // posisi bom saat menempel (di belakang karakter)
+    BOMB_RADIUS: 1.58,
+    BOMB_ATTACH_DIST: 2.35,
+    BOMB_ATTACH_OFFSET: 2.55,     // posisi bom saat menempel (di belakang karakter)
     BOMB_THINK_INTERVAL: 0.05,    // pilih ulang target terdekat 20 kali per detik
     BOMB_START_DELAY: 0.6,        // jeda sebelum mulai memburu setelah "MULAI"
 
@@ -80,7 +80,8 @@
     [8, -4, 3.2, 18], [-22, 4, 3.2, 16], [20, 12, 3.2, 16]
   ];
 
-  const BOMB_SPAWNS = [{ x: -40, z: 46 }, { x: 49, z: -21 }];
+  // Titik spawn berada di lorong terbuka dan punya clearance untuk seluruh badan bom.
+  const BOMB_SPAWNS = [{ x: 0, z: -50 }, { x: 0, z: 50 }];
 
   const BOT_NAMES = [
     'Budi', 'Siti', 'Rizky', 'Andi', 'Dewi', 'Joko', 'Agus', 'Rina', 'Tono', 'Wati',
@@ -166,7 +167,7 @@
   // dorong lingkaran (x,z,r) keluar dari semua AABB tembok aktif; return [x,z]
   function pushOutWalls(x, z, r, ids) {
     const list = ids || ALL_WALL_IDS;
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 6; pass++) {
       for (let k = 0; k < list.length; k++) {
         const f = FRAGS[list[k]];
         const hw = f[2] * 0.5, hd = f[3] * 0.5;
@@ -196,18 +197,23 @@
     return [x, z];
   }
 
-  // gerakkan entity (dx,dz) dengan clamp boundary + push-out tembok.
+  // Gerakkan entity bertahap agar satu langkah tidak bisa melompati tembok tipis.
   // return { movedX, movedZ }
   function moveEntity(sim, ent, dx, dz, radius) {
     const ox = ent.x, oz = ent.z;
     const lim = Math.max(2, sim.halfSize - radius);
-    let nx = clamp(ox + dx, -lim, lim);
-    let nz = clamp(oz + dz, -lim, lim);
-    const pushed = pushOutWalls(nx, nz, radius, sim.wallIds);
-    nx = clamp(pushed[0], -lim, lim);
-    nz = clamp(pushed[1], -lim, lim);
-    ent.x = nx; ent.z = nz;
-    return { movedX: nx - ox, movedZ: nz - oz };
+    const distance = Math.hypot(dx, dz);
+    const steps = Math.max(1, Math.ceil(distance / Math.max(0.18, radius * 0.42)));
+    const stepX = dx / steps, stepZ = dz / steps;
+    for (let i = 0; i < steps; i++) {
+      let nx = clamp(ent.x + stepX, -lim, lim);
+      let nz = clamp(ent.z + stepZ, -lim, lim);
+      const pushed = pushOutWalls(nx, nz, radius, sim.wallIds);
+      nx = clamp(pushed[0], -lim, lim);
+      nz = clamp(pushed[1], -lim, lim);
+      ent.x = nx; ent.z = nz;
+    }
+    return { movedX: ent.x - ox, movedZ: ent.z - oz };
   }
 
   function pointBlocked(sim, x, z, radius) {
@@ -534,10 +540,28 @@
       return bestFree >= 0 ? bestFree : bestAny;
     }
 
+    function attachedBombPosition(target) {
+      const c = sim.cfg;
+      const base = target.yaw + Math.PI;
+      for (let i = 0; i < 24; i++) {
+        const turn = i === 0 ? 0 : Math.ceil(i / 2) * (Math.PI / 12) * (i % 2 ? 1 : -1);
+        const angle = base + turn;
+        const x = target.x + Math.sin(angle) * c.BOMB_ATTACH_OFFSET;
+        const z = target.z + Math.cos(angle) * c.BOMB_ATTACH_OFFSET;
+        if (!pointBlocked(sim, x, z, c.BOMB_RADIUS) && losClear(sim, target.x, target.z, x, z, 0.08)) {
+          return { x: x, z: z };
+        }
+      }
+      return null;
+    }
+
     function attachBomb(bomb, target) {
       const c = sim.cfg;
+      const safePos = attachedBombPosition(target);
+      if (!safePos) return false;
       bomb.state = 'attached';
       bomb.targetId = target.id;
+      bomb.x = safePos.x; bomb.z = safePos.z;
       let fuse = bomb.nextFuse;
       if (sim.suddenDeath) fuse = Math.min(fuse, c.SUDDEN_FUSE);
       bomb.fuse = fuse;
@@ -554,6 +578,7 @@
         isHuman: target.isHuman, fuse: bomb.fuse, nextFuse: bomb.nextFuse,
         x: target.x, z: target.z
       });
+      return true;
     }
 
     function detachBomb(bomb, player) {
@@ -797,11 +822,9 @@
           }
           const tgt = sim.players[bomb.targetId];
           const distBefore = Math.hypot(tgt.x - bomb.x, tgt.z - bomb.z);
-          if (distBefore <= c.BOMB_ATTACH_DIST) {
+          if (distBefore <= c.BOMB_ATTACH_DIST &&
+              losClear(sim, bomb.x, bomb.z, tgt.x, tgt.z, c.BOMB_RADIUS * 0.5)) {
             attachBomb(bomb, tgt);
-            // posisi awal saat menempel: tepat di belakang target
-            bomb.x = tgt.x - Math.sin(tgt.yaw) * c.BOMB_ATTACH_OFFSET;
-            bomb.z = tgt.z - Math.cos(tgt.yaw) * c.BOMB_ATTACH_OFFSET;
             break;
           }
           const dir = bombDirection(bomb, tgt);
@@ -831,10 +854,9 @@
           }
           bomb.yaw = angleLerp(bomb.yaw, Math.atan2(dir.x, dir.z), 10 * dt);
           const distAfter = Math.hypot(tgt.x - bomb.x, tgt.z - bomb.z);
-          if (distAfter <= c.BOMB_ATTACH_DIST) {
+          if (distAfter <= c.BOMB_ATTACH_DIST &&
+              losClear(sim, bomb.x, bomb.z, tgt.x, tgt.z, c.BOMB_RADIUS * 0.5)) {
             attachBomb(bomb, tgt);
-            bomb.x = tgt.x - Math.sin(tgt.yaw) * c.BOMB_ATTACH_OFFSET;
-            bomb.z = tgt.z - Math.cos(tgt.yaw) * c.BOMB_ATTACH_OFFSET;
           }
           break;
         }
@@ -848,8 +870,21 @@
             bomb.targetId = -1;
             break;
           }
-          bomb.x = target.x - Math.sin(target.yaw) * c.BOMB_ATTACH_OFFSET;
-          bomb.z = target.z - Math.cos(target.yaw) * c.BOMB_ATTACH_OFFSET;
+          const safePos = attachedBombPosition(target);
+          if (!safePos) {
+            // Jika tembok menyisakan ruang terlalu sempit, lepaskan bom dengan aman.
+            bomb.state = 'cooldown';
+            bomb.cooldown = c.ATTACH_COOLDOWN;
+            bomb.targetId = -1;
+            bomb.vx = 0; bomb.vz = 0;
+            target.attachedBombId = -1;
+            target.mash = 0;
+            bomb.field = null;
+            sim.events.push({ type: 'detach', bombId: bomb.id, playerId: target.id, name: target.name,
+              isHuman: target.isHuman, x: bomb.x, z: bomb.z, fromX: bomb.x, fromZ: bomb.z, safeRelease: true });
+            break;
+          }
+          bomb.x = safePos.x; bomb.z = safePos.z;
           bomb.yaw = target.yaw;
           bomb.fuse -= dt;
           if (bomb.fuse <= 0) {
