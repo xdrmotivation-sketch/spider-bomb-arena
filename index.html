@@ -400,20 +400,18 @@
   }
   #mash-btn small { font-size: 9.5px; font-weight: 800; letter-spacing: .6px; margin-top: 4px; opacity: .8; }
   #mash-btn.urgent { animation: mashPulse .32s ease-in-out infinite; background: radial-gradient(circle at 35% 28%, #ffe3c8, #ff5722 55%, #c62828); }
-  #mash-btn:active { transform: scale(.92); }
-  #push-btn-touch {
-    position: absolute; left: 50%; bottom: 176px; transform: translateX(-50%); width: 60px; height: 60px;
-    pointer-events: auto; touch-action: manipulation; border-radius: 19px; border: 2px solid rgba(255,220,140,.65);
-    color: #281b05; background: linear-gradient(145deg, #ffe69a, #e8a52e); font-size: 10px; font-weight: 1000;
-    box-shadow: 0 6px 18px rgba(0,0,0,.34), inset 0 -4px 0 rgba(0,0,0,.16);
+  #mash-btn.push-mode {
+    border-color: rgba(255,232,170,.8); color: #2b1a03; font-size: 19px;
+    background: radial-gradient(circle at 35% 28%, #ffe9a6, #f0ad37 55%, #c97c13);
+    box-shadow: 0 8px 24px rgba(190,125,25,.4), inset 0 -6px 0 rgba(0,0,0,.16);
   }
-  #push-btn-touch.ready { box-shadow: 0 0 24px rgba(255,205,90,.65), inset 0 -4px 0 rgba(0,0,0,.16); }
-  #push-btn-touch:disabled { opacity: .45; filter: saturate(.45); }
-  #push-btn-touch:active:not(:disabled) { transform: translateX(-50%) scale(.92); }
+  #mash-btn.push-mode.ready { box-shadow: 0 0 28px rgba(255,205,90,.7), inset 0 -6px 0 rgba(0,0,0,.16); }
+  #mash-btn:disabled { opacity: .42; filter: saturate(.3); cursor: default; animation: none; }
+  #mash-btn:active:not(:disabled) { transform: scale(.92); }
   @keyframes mashPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.07); } }
-  html.touch #attach-panel { bottom: 168px; }
+  html.touch #attach-panel { bottom: 206px; }
   html.touch #controls-hint { display: none; }
-  .touch-map-hint { display: none; position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 5px 9px; border: 1px solid rgba(148,163,184,.18); border-radius: 999px; background: rgba(9,13,22,.58); color: #b8c6d8; font-size: 10px; font-weight: 700; white-space: nowrap; }
+  .touch-map-hint { display: none; position: absolute; left: 22px; bottom: calc(170px + env(safe-area-inset-bottom)); padding: 5px 9px; border: 1px solid rgba(148,163,184,.18); border-radius: 999px; background: rgba(9,13,22,.58); color: #b8c6d8; font-size: 10px; font-weight: 700; white-space: nowrap; }
   html.touch .touch-map-hint { display: block; }
 
   /* toasts */
@@ -567,8 +565,7 @@
 
   <div id="touch-controls">
     <div id="joystick"><div id="joy-base"><div id="joy-knob"></div></div></div>
-    <button id="mash-btn">MASH<small>tekan cepat!</small></button>
-    <button id="push-btn-touch" title="Dorong pemain di dekatmu" aria-label="Dorong pemain di dekatmu" disabled>DORONG</button>
+    <button id="mash-btn" class="push-mode">DORONG<small>tekan teman</small></button>
     <div class="touch-map-hint">Geser kiri/kanan di layar: putar kamera</div>
   </div>
 </div>
@@ -703,10 +700,10 @@
 <div id="toast-wrap"></div>
 
 <script src="three.min.js"></script>
-<script src="spider-bomb-model.js?v=20261220j"></script>
-<script src="character-model.js?v=20261220j"></script>
-<script src="game-logic.js?v=20261220j"></script>
+<script src="spider-bomb-model.js?v=20261220k"></script>
+<script src="character-model.js?v=20261220k"></script>
+<script src="game-logic.js?v=20261220k"></script>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="game.js?v=20261220j"></script>
+<script src="game.js?v=20261220k"></script>
 </body>
 </html>

@@ -478,10 +478,13 @@
       // tembok yang terpotong/berada di luar batas arena ikut runtuh,
       // supaya tidak ada kantong sempit yang tak bisa dimasuki bom (anti-stalemate).
       const next = [];
+      // Sisa celah antara ujung tembok dan batas arena harus cukup lebar untuk
+      // badan bom, supaya tidak terbentuk kantong yang mustahil dijangkau.
+      const edgePad = cfgL.BOMB_RADIUS + 2.2;
       for (let i = 0; i < FRAGS.length; i++) {
         const f = FRAGS[i];
-        if (Math.abs(f[0]) + f[2] * 0.5 <= sim.halfSize + 1e-6 &&
-            Math.abs(f[1]) + f[3] * 0.5 <= sim.halfSize + 1e-6) {
+        if (Math.abs(f[0]) + f[2] * 0.5 <= sim.halfSize - edgePad &&
+            Math.abs(f[1]) + f[3] * 0.5 <= sim.halfSize - edgePad) {
           next.push(i);
         }
       }
@@ -562,16 +565,24 @@
       return bestFree >= 0 ? bestFree : bestAny;
     }
 
-    function attachedBombPosition(target) {
+    function attachedBombPosition(target, allowTurn) {
       const c = sim.cfg;
-      const base = target.yaw + Math.PI;
-      for (let i = 0; i < 24; i++) {
-        const turn = i === 0 ? 0 : Math.ceil(i / 2) * (Math.PI / 12) * (i % 2 ? 1 : -1);
-        const angle = base + turn;
-        const x = target.x + Math.sin(angle) * c.BOMB_ATTACH_OFFSET;
-        const z = target.z + Math.cos(angle) * c.BOMB_ATTACH_OFFSET;
-        if (!pointBlocked(sim, x, z, c.BOMB_RADIUS) && losClear(sim, target.x, target.z, x, z, 0.08)) {
-          return { x: x, z: z };
+      // Hanya di belakang badan (prioritas) atau tepat di depan badan.
+      // allowTurn dipakai saat baru menempel: bila kedua sisi terhalang tembok,
+      // badan diputar ke arah terdekat yang punya ruang agar bom tetap di depan/belakang.
+      const maxTurn = allowTurn ? 12 : 0;
+      for (let t = 0; t <= maxTurn; t++) {
+        const turn = t === 0 ? 0 : Math.ceil(t / 2) * (Math.PI / 12) * (t % 2 ? 1 : -1);
+        const yaw = target.yaw + turn;
+        const angles = [yaw + Math.PI, yaw];
+        for (let i = 0; i < angles.length; i++) {
+          const angle = angles[i];
+          const x = target.x + Math.sin(angle) * c.BOMB_ATTACH_OFFSET;
+          const z = target.z + Math.cos(angle) * c.BOMB_ATTACH_OFFSET;
+          if (!pointBlocked(sim, x, z, c.BOMB_RADIUS) && losClear(sim, target.x, target.z, x, z, 0.08)) {
+            if (allowTurn && turn !== 0) target.yaw = yaw;
+            return { x: x, z: z };
+          }
         }
       }
       return null;
@@ -579,7 +590,7 @@
 
     function attachBomb(bomb, target) {
       const c = sim.cfg;
-      const safePos = attachedBombPosition(target);
+      const safePos = attachedBombPosition(target, true);
       if (!safePos) return false;
       bomb.state = 'attached';
       bomb.targetId = target.id;
@@ -1162,8 +1173,9 @@
       const d = Math.hypot(dx, dz);
       if (d < 1e-6) { dx = Math.sin(human.yaw); dz = Math.cos(human.yaw); }
       else { dx /= d; dz /= d; }
-      target.knockdownT = 0.95;
-      target.knockdownDuration = 0.95;
+      // Telungkup sebentar lalu jeda 0,2 dtk sebelum berdiri kembali.
+      target.knockdownT = 1.15;
+      target.knockdownDuration = 1.15;
       target.knockdownDirX = dx;
       target.knockdownDirZ = dz;
       target.pushVX = dx * 5.8;
@@ -1171,7 +1183,7 @@
       target.vx = target.pushVX;
       target.vz = target.pushVZ;
       target.yaw = Math.atan2(dx, dz);
-      target.nextWpAt = sim.time + 0.95;
+      target.nextWpAt = sim.time + 1.15;
       sim.lastPushAt = sim.time;
       sim.events.push({ type: 'push', playerId: target.id, name: target.name, isHuman: target.isHuman,
         fromX: human.x, fromZ: human.z, x: target.x, z: target.z, dirX: dx, dirZ: dz });
