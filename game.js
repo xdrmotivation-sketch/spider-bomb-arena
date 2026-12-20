@@ -293,7 +293,13 @@
   let cameraRotation = 0;
   try {
     const savedRotation = parseFloat(localStorage.getItem('sba_map_rotation'));
-    if (isFinite(savedRotation)) cameraRotation = savedRotation;
+    const rotStep = Math.PI * 2 / 3;
+    if (isFinite(savedRotation)) {
+      // Putaran selalu dikembalikan ke kelipatan 120° agar tampilan tidak miring.
+      cameraRotation = (Math.round(savedRotation / rotStep) * rotStep) % (Math.PI * 2);
+      if (cameraRotation < 0) cameraRotation += Math.PI * 2;
+      localStorage.setItem('sba_map_rotation', String(cameraRotation));
+    }
   } catch (e) {}
   const CAM_FWD = CAM_DIR.clone().negate();
   const CAM_RIGHT = new THREE.Vector3().crossVectors(CAM_FWD, new THREE.Vector3(0, 1, 0)).normalize();
