@@ -819,6 +819,7 @@
     padGlowMatSoft.opacity = 0.26 + 0.22 * (0.5 + 0.5 * Math.sin(t * 2.0 + 1.1));
     for (let i = 0; i < padGroups.length; i++) {
       const pad = padGroups[i];
+      pad.g.position.x = pad.x; pad.g.position.z = pad.z;
       pad.g.visible = Math.abs(pad.x) < visHalf - 2.5 && Math.abs(pad.z) < visHalf - 2.5;
       pad.ticks.rotation.y = t * 0.42 + pad.phase;
       const sc = 1 + 0.035 * Math.sin(t * 3.1 + pad.phase);
@@ -1448,6 +1449,7 @@
   // ---------- state bersama ----------
   let screen = 'menu';            // menu | lobby | game | results
   let sim = null;
+  let pushBtn = null, pushBtnTouch = null;
   let attachUiOn = false;
   let resultsShown = false;
   let attractPositions = [];
@@ -1464,7 +1466,7 @@
       shirt: look.shirt, pants: look.pants, skin: look.skin, hair: look.hair,
       shoes: 0xf1f5f9, accent: 0xffd166, detail: 'lite'
     });
-    g.userData.anim = { phase: (i * 1.37) % 6.28, amp: 0 };
+    g.userData.anim = { phase: (i * 1.37) % 6.28, amp: 0, fall: 0 };
     g.userData.idx = i;
     return g;
   }
@@ -1766,6 +1768,20 @@
         u.ponytail.rotation.x = 0.18 * amp + Math.sin(anim.phase + i) * 0.16 * amp + (attached ? Math.sin(t * 20 + i) * 0.25 : 0) + Math.sin(t * 1.5 + i) * 0.02;
         u.ponytail.rotation.z = Math.sin(anim.phase * 0.5 + i) * 0.06 * amp;
       }
+      const fallTarget = activeSim && p.knockdownT > 0 ? 1 : 0;
+      anim.fall += (fallTarget - anim.fall) * (1 - Math.exp(-Math.max(0, dt) * (fallTarget > anim.fall ? 19 : 7)));
+      if (anim.fall > 0.002) {
+        const pushAngle = activeSim ? Math.atan2(p.knockdownDirX || 0, p.knockdownDirZ || 1) : 0;
+        let side = Math.sin(pushAngle - p.yaw);
+        if (Math.abs(side) < 0.2) side = 1;
+        u.rig.rotation.z += -Math.sign(side) * 1.28 * anim.fall;
+        u.rig.rotation.x += 0.06 * anim.fall;
+        u.rig.position.y += 0.14 * anim.fall;
+        if (u.armL) { u.armL.rotation.z = -0.065 - 0.95 * anim.fall; u.armL.rotation.x -= 0.55 * anim.fall; }
+        if (u.armR) { u.armR.rotation.z = 0.065 + 0.95 * anim.fall; u.armR.rotation.x -= 0.55 * anim.fall; }
+        if (u.legL) u.legL.rotation.x += 0.26 * anim.fall;
+        if (u.legR) u.legR.rotation.x -= 0.26 * anim.fall;
+      }
       a.position.x += (px - a.position.x) * smooth;
       a.position.z += (pz - a.position.z) * smooth;
     }
@@ -1822,7 +1838,7 @@
     for (let b = 0; b < bombs.length; b++) {
       const vis = bombs[b], u = vis.u, g = vis.g, ring = vis.ring, ringMat = vis.ringMat;
       const s = activeSim ? activeSim.bombs[b] : null;
-      const sp = GL.BOMB_SPAWNS[b];
+      const sp = (activeSim && activeSim.bombSpawns && activeSim.bombSpawns[b]) || GL.BOMB_SPAWNS[b];
       let state = 'idle';
       let x = sp.x, z = sp.z;
       let yaw = Math.sin(t * 0.45 + b * 2.1) * 0.45;
@@ -1834,7 +1850,7 @@
       vis.scaleVis += (1 - vis.scaleVis) * Math.min(1, dt * 9);
       const sc = vis.scaleVis;
       g.visible = true;
-       g.scale.setScalar(sc * 1.05);
+      g.scale.setScalar(sc * 0.5);
       const smooth = 1 - Math.exp(-Math.max(0, dt) * 25);
       g.position.x += (x - g.position.x) * smooth;
       g.position.z += (z - g.position.z) * smooth;
@@ -2135,7 +2151,21 @@
     setText('spec-left', String(Math.max(0, sim.aliveCount)));
     $('timer-pill').classList.toggle('sudden', sim.suddenDeath);
     $('phase-badge').classList.toggle('hidden', !sim.suddenDeath);
+    updatePushButtons();
     updateAttachUI();
+  }
+
+  function updatePushButtons() {
+    const buttons = [$('push-btn'), $('push-btn-touch')];
+    const ready = !!(sim && sim.nearestPushTarget && sim.nearestPushTarget(3.7));
+    const cooldown = sim ? Math.max(0, 1.15 - (sim.time - (sim.lastPushAt || -999))) : 0;
+    for (let i = 0; i < buttons.length; i++) {
+      const b = buttons[i];
+      if (!b) continue;
+      b.disabled = !ready || cooldown > 0;
+      b.classList.toggle('ready', ready && cooldown <= 0);
+      b.title = ready ? (cooldown > 0 ? 'Dorong siap dalam ' + cooldown.toFixed(1) + ' dtk' : 'Dorong pemain di dekatmu (F)') : 'Dekati pemain untuk mendorong';
+    }
   }
 
   function updateCountdownUI() {
@@ -2199,6 +2229,11 @@
         addShake(e.isHuman ? 1.15 : (close ? 0.42 : 0.14), e.isHuman ? 0.55 : 0.32);
         if (close) sfx.boom(e.isHuman);
         if (e.isHuman) { flashWhite(); vibrate([140, 60, 200]); }
+      } else if (e.type === 'push') {
+        if (e.isHuman) {
+          vibrate(35);
+          toast('Kamu didorong ' + e.name + '!', 'warn', 1500);
+        }
       } else if (e.type === 'eliminate') {
         addFeed(e.rank, e.name, e.isHuman);
         if (e.isHuman) onHumanEliminated(e);
@@ -2558,6 +2593,7 @@
     visHalf = 60; shrinkFlash = 0;
     applyWalls(FRAGS.map(function (_, i) { return i; }));
     resetBombTimerTexts();
+    updateBombPads();
   }
 
   // ---------- mulai / ulangi ronde ----------
@@ -2591,6 +2627,7 @@
     shrinkFlash = 0; visHalf = sim.baseHalf; acc = 0;
     applyWalls(sim.wallIds.slice());
     for (let b = 0; b < bombs.length; b++) { bombs[b].prevState = ''; bombs[b].scaleVis = 1; bombs[b].timerStr = ''; }
+    updateBombPads();
     $('timer-pill').classList.remove('sudden');
     $('phase-badge').classList.add('hidden');
     $('whiteflash').classList.remove('go');
@@ -2645,11 +2682,31 @@
     if (human.attachedBombId >= 0) sfx.tap(human.mash);
   }
 
+  function updateBombPads() {
+    const spawns = (sim && sim.bombSpawns && sim.bombSpawns.length) ? sim.bombSpawns : GL.BOMB_SPAWNS;
+    for (let i = 0; i < padGroups.length; i++) {
+      const sp = spawns[i % spawns.length];
+      if (!sp) continue;
+      padGroups[i].x = sp.x; padGroups[i].z = sp.z;
+      padGroups[i].g.position.set(sp.x, 0, sp.z);
+    }
+  }
+
+  function doPush() {
+    if (screen !== 'game' || !sim || sim.phase !== 'playing') return;
+    if (!sim.pushNearby(3.7)) return;
+    flushEvents();
+    updateGameHud();
+    sfx.unlock();
+    vibrate(22);
+  }
+
   window.addEventListener('keydown', function (e) {
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     if (screen === 'game') {
       if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) doMash(); return; }
+      if (e.code === 'KeyF') { e.preventDefault(); if (!e.repeat) doPush(); return; }
       if (e.code.indexOf('Arrow') === 0) e.preventDefault();
       keys[e.code] = true;
     }
@@ -2808,6 +2865,12 @@
   mashBtn.addEventListener('pointerdown', function (e) {
     e.preventDefault();
     if (screen === 'game') { sfx.unlock(); doMash(); vibrate(14); }
+  });
+  pushBtn = $('push-btn'); pushBtnTouch = $('push-btn-touch');
+  [pushBtn, pushBtnTouch].forEach(function (btn) {
+    if (!btn) return;
+    btn.addEventListener('pointerdown', function (e) { e.preventDefault(); doPush(); });
+    btn.addEventListener('click', function (e) { e.preventDefault(); doPush(); });
   });
   // ============================================================
   // BINDING UI
@@ -3139,6 +3202,11 @@
       },
       menu: enterMenu,
       mash: doMash,
+      push: doPush,
+      avatarFall: function (idx) {
+        const a = avatars[idx];
+        return a ? { fall: a.userData.anim.fall, rotZ: a.userData.rig.rotation.z, y: a.userData.rig.position.y } : null;
+      },
       attachNow: function () { debugMode = 'attach'; debugAttachAt = -1; debugAttachDone = false; debugAttachTick(); },
       get camera() { return { rotation: cameraRotation, target: cameraTarget, inertia: cameraInertia, fov: tpCam.fov }; },
       rotate: rotateMap,

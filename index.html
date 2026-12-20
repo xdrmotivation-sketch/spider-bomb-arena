@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="id" data-screen="menu">
 <head>
 <meta charset="utf-8">
@@ -286,6 +286,9 @@
   .rotate-btn { width: 42px; font-size: 10px; font-weight: 900; letter-spacing: -.4px; touch-action: manipulation; }
   .rotate-btn:active { transform: scale(.92); }
   .icon-btn { touch-action: manipulation; }
+  .push-btn { width: 68px; padding: 0 8px; font-size: 10px; line-height: 1.05; font-weight: 900; color: #ffe4a3; }
+  .push-btn.ready { border-color: rgba(255,210,110,.7); box-shadow: 0 0 16px rgba(255,190,80,.25); }
+  .push-btn:disabled { opacity: .48; filter: saturate(.5); cursor: default; }
   .room-chip {
     padding: 9px 12px; border-radius: 12px; background: var(--glass); border: 1px solid var(--line);
     font-size: 10px; font-weight: 800; letter-spacing: 1.4px; color: var(--muted); backdrop-filter: blur(10px);
@@ -378,6 +381,7 @@
   /* touch controls */
   #touch-controls { position: absolute; inset: 0; display: none; pointer-events: none; }
   html.touch #touch-controls { display: block; }
+  html.touch #push-btn { display: none; }
   #joystick { position: absolute; left: 22px; bottom: 26px; width: 132px; height: 132px; pointer-events: auto; touch-action: none; }
   #joy-base {
     position: absolute; inset: 0; border-radius: 50%; background: rgba(9,13,22,.55); border: 2px solid rgba(148,163,184,.4);
@@ -397,6 +401,15 @@
   #mash-btn small { font-size: 9.5px; font-weight: 800; letter-spacing: .6px; margin-top: 4px; opacity: .8; }
   #mash-btn.urgent { animation: mashPulse .32s ease-in-out infinite; background: radial-gradient(circle at 35% 28%, #ffe3c8, #ff5722 55%, #c62828); }
   #mash-btn:active { transform: scale(.92); }
+  #push-btn-touch {
+    position: absolute; left: 50%; bottom: 176px; transform: translateX(-50%); width: 60px; height: 60px;
+    pointer-events: auto; touch-action: manipulation; border-radius: 19px; border: 2px solid rgba(255,220,140,.65);
+    color: #281b05; background: linear-gradient(145deg, #ffe69a, #e8a52e); font-size: 10px; font-weight: 1000;
+    box-shadow: 0 6px 18px rgba(0,0,0,.34), inset 0 -4px 0 rgba(0,0,0,.16);
+  }
+  #push-btn-touch.ready { box-shadow: 0 0 24px rgba(255,205,90,.65), inset 0 -4px 0 rgba(0,0,0,.16); }
+  #push-btn-touch:disabled { opacity: .45; filter: saturate(.45); }
+  #push-btn-touch:active:not(:disabled) { transform: translateX(-50%) scale(.92); }
   @keyframes mashPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.07); } }
   html.touch #attach-panel { bottom: 168px; }
   html.touch #controls-hint { display: none; }
@@ -504,6 +517,7 @@
       <div id="phase-badge" class="hidden">SUDDEN DEATH!</div>
     </div>
     <div class="hud-right">
+      <button class="icon-btn push-btn" id="push-btn" title="Dorong pemain di dekatmu (F)" aria-label="Dorong pemain di dekatmu" disabled>DORONG</button>
       <button class="icon-btn rotate-btn" id="btn-rotate-left" title="Putar kamera 120° ke kiri (Q)" aria-label="Putar kamera 120 derajat ke kiri">↶120</button>
       <button class="icon-btn rotate-btn" id="btn-rotate-right" title="Putar kamera 120° ke kanan (E)" aria-label="Putar kamera 120 derajat ke kanan">↷120</button>
       <button class="icon-btn" id="btn-sound" title="Suara on/off">&#128266;</button>
@@ -554,6 +568,7 @@
   <div id="touch-controls">
     <div id="joystick"><div id="joy-base"><div id="joy-knob"></div></div></div>
     <button id="mash-btn">MASH<small>tekan cepat!</small></button>
+    <button id="push-btn-touch" title="Dorong pemain di dekatmu" aria-label="Dorong pemain di dekatmu" disabled>DORONG</button>
     <div class="touch-map-hint">Geser kiri/kanan di layar: putar kamera</div>
   </div>
 </div>
@@ -688,10 +703,10 @@
 <div id="toast-wrap"></div>
 
 <script src="three.min.js"></script>
-<script src="spider-bomb-model.js?v=20261220i"></script>
-<script src="character-model.js?v=20261220i"></script>
-<script src="game-logic.js?v=20261220i"></script>
+<script src="spider-bomb-model.js?v=20261220j"></script>
+<script src="character-model.js?v=20261220j"></script>
+<script src="game-logic.js?v=20261220j"></script>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="game.js?v=20261220i"></script>
+<script src="game.js?v=20261220j"></script>
 </body>
 </html>

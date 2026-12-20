@@ -81,7 +81,7 @@
   ];
 
   // Titik spawn berada di lorong terbuka dan punya clearance untuk seluruh badan bom.
-  const BOMB_SPAWNS = [{ x: 0, z: -50 }, { x: 0, z: 50 }];
+  const BOMB_SPAWNS = [{ x: 0, z: -50 }, { x: 0, z: 50 }]; // fallback posisi spawn
 
   const BOT_NAMES = [
     'Budi', 'Siti', 'Rizky', 'Andi', 'Dewi', 'Joko', 'Agus', 'Rina', 'Tono', 'Wati',
@@ -343,6 +343,7 @@
       baseHalf: cfg.ARENA_HALF,
       halfSize: cfg.ARENA_HALF,
       wallIds: ALL_WALL_IDS.slice(),
+      bombSpawns: [],
       extraShrink: 0,
       suddenDeath: false,
       winnerId: -1,
@@ -355,7 +356,22 @@
 
     // ---------- spawn pemain ----------
     const placed = [];
-    const bombSpawns = BOMB_SPAWNS.slice(0, cfg.BOMB_COUNT);
+    const bombSpawns = [];
+    const bombSpawnRange = Math.max(3, cfg.ARENA_HALF - cfg.BOMB_RADIUS - 3);
+    for (let b = 0; b < cfg.BOMB_COUNT; b++) {
+      let spawn = null;
+      for (let attempt = 0; attempt < 500; attempt++) {
+        const x = (rng() * 2 - 1) * bombSpawnRange;
+        const z = (rng() * 2 - 1) * bombSpawnRange;
+        if (hitsWallPoint(x, z, cfg.BOMB_RADIUS + 0.35)) continue;
+        if (bombSpawns.some(function (other) { return Math.hypot(x - other.x, z - other.z) < 28; })) continue;
+        spawn = { x: x, z: z };
+        break;
+      }
+      if (!spawn) spawn = BOMB_SPAWNS[b % BOMB_SPAWNS.length];
+      bombSpawns.push(spawn);
+    }
+    sim.bombSpawns = bombSpawns.map(function (sp) { return { x: sp.x, z: sp.z }; });
     let tries = 0;
     while (placed.length < total && tries < 40000) {
       tries++;
@@ -413,6 +429,12 @@
         // attach
         attachedBombId: -1,
         mash: 0,
+        knockdownT: 0,
+        knockdownDuration: 0,
+        knockdownDirX: 0,
+        knockdownDirZ: 1,
+        pushVX: 0,
+        pushVZ: 0,
         deathX: 0, deathZ: 0
       };
       sim.players.push(p);
@@ -420,7 +442,7 @@
 
     // ---------- bombs ----------
     for (let b = 0; b < cfg.BOMB_COUNT; b++) {
-      const sp = BOMB_SPAWNS[b % BOMB_SPAWNS.length];
+      const sp = bombSpawns[b % bombSpawns.length];
       sim.bombs.push({
         id: b,
         x: sp.x, z: sp.z,
@@ -617,7 +639,7 @@
       const margin = c.BOMB_RADIUS + 0.8;
       let bestX = 0, bestZ = 0, bestScore = -1;
       const candidates = [];
-      for (let i = 0; i < BOMB_SPAWNS.length; i++) candidates.push(BOMB_SPAWNS[i]);
+      for (let i = 0; i < sim.bombSpawns.length; i++) candidates.push(sim.bombSpawns[i]);
       const range = Math.max(2, sim.halfSize - margin - 0.5);
       for (let i = 0; i < 26; i++) {
         candidates.push({ x: (sim.rng() - 0.5) * 2 * range, z: (sim.rng() - 0.5) * 2 * range });
@@ -1083,6 +1105,18 @@
       }
     }
 
+    function updateKnockdown(p, dt) {
+      if (!(p.knockdownT > 0)) return false;
+      const moved = moveEntity(sim, p, p.pushVX * dt, p.pushVZ * dt, sim.cfg.PLAYER_RADIUS);
+      p.pushVX *= Math.exp(-dt * 7.5);
+      p.pushVZ *= Math.exp(-dt * 7.5);
+      p.vx = moved.movedX / dt;
+      p.vz = moved.movedZ / dt;
+      p.knockdownT = Math.max(0, p.knockdownT - dt);
+      if (Math.hypot(p.pushVX, p.pushVZ) < 0.08) p.pushVX = p.pushVZ = 0;
+      return true;
+    }
+
     function startRound() {
       sim.phase = 'playing';
       sim.countdown = 0;
@@ -1101,6 +1135,47 @@
       if (!isFinite(z)) z = 0;
       sim.inputX = x;
       sim.inputZ = z;
+    };
+
+    sim.nearestPushTarget = function (range) {
+      if (sim.phase !== 'playing' || !sim.players[0] || !sim.players[0].alive) return null;
+      const human = sim.players[0];
+      const maxRange = range || 3.7;
+      let closest = null, closestD = maxRange;
+      for (let i = 1; i < sim.players.length; i++) {
+        const p = sim.players[i];
+        if (!p.alive || p.knockdownT > 0.08) continue;
+        const d = Math.hypot(p.x - human.x, p.z - human.z);
+        if (d < closestD) { closest = p; closestD = d; }
+      }
+      return closest ? { player: closest, distance: closestD } : null;
+    };
+
+    sim.pushNearby = function (range) {
+      if (sim.phase !== 'playing' || !sim.players[0] || !sim.players[0].alive) return false;
+      if (sim.time - (sim.lastPushAt || -999) < 1.15) return false;
+      const human = sim.players[0];
+      const found = sim.nearestPushTarget(range || 3.7);
+      if (!found) return false;
+      const target = found.player;
+      let dx = target.x - human.x, dz = target.z - human.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 1e-6) { dx = Math.sin(human.yaw); dz = Math.cos(human.yaw); }
+      else { dx /= d; dz /= d; }
+      target.knockdownT = 0.95;
+      target.knockdownDuration = 0.95;
+      target.knockdownDirX = dx;
+      target.knockdownDirZ = dz;
+      target.pushVX = dx * 5.8;
+      target.pushVZ = dz * 5.8;
+      target.vx = target.pushVX;
+      target.vz = target.pushVZ;
+      target.yaw = Math.atan2(dx, dz);
+      target.nextWpAt = sim.time + 0.95;
+      sim.lastPushAt = sim.time;
+      sim.events.push({ type: 'push', playerId: target.id, name: target.name, isHuman: target.isHuman,
+        fromX: human.x, fromZ: human.z, x: target.x, z: target.z, dirX: dx, dirZ: dz });
+      return true;
     };
 
     sim.mash = function () {
@@ -1153,10 +1228,11 @@
         }
       }
 
-      updateHuman(dt);
+      const human = sim.players[0];
+      if (!updateKnockdown(human, dt)) updateHuman(dt);
       for (let i = 1; i < sim.players.length; i++) {
         const p = sim.players[i];
-        if (p.alive) updateBot(p, dt);
+        if (p.alive && !updateKnockdown(p, dt)) updateBot(p, dt);
       }
       for (let i = 0; i < sim.players.length; i++) {
         const p = sim.players[i];
