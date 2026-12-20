@@ -1695,7 +1695,7 @@
   function makeBombVis() {
     const g = SpiderBombModel.create({ timerText: '5.0' });
     // Tinggi visual bom dibuat sebanding dengan avatar (~4.4 unit).
-    g.scale.setScalar(1.05);
+    g.scale.setScalar(0.5);
     const u = g.userData;
     const ringMat = new THREE.MeshBasicMaterial({ color: 0xff5a4d, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
     const ring = new THREE.Mesh(new THREE.RingGeometry(3.2, 3.75, 56), ringMat);

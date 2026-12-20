@@ -282,9 +282,9 @@
 
     // ---------------- 8 articulated legs ----------------
     const THETA = [44, 78, 112, 146];          // degrees from +Z toward the side
-    const KNEE_R = [1.22, 1.28, 1.32, 1.27];
+    const KNEE_R = [2.80, 2.92, 2.96, 2.94];
     const KNEE_Y = [2.72, 2.86, 2.90, 2.80];
-    const FOOT_R = [1.36, 1.42, 1.46, 1.40];
+    const FOOT_R = [3.32, 3.42, 3.48, 3.40];
     const KNEE_SWEEP = [-8, -3, 2, 8];
     const FOOT_SWEEP = [-18, -8, 4, 16];
 

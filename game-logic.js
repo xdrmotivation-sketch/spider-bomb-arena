@@ -37,9 +37,9 @@
     BOMB_THROW_DISTANCE: 1.8,
     BOMB_THROW_DURATION: 0.24,
     BOMB_THROW_HEIGHT: 1.15,
-    BOMB_RADIUS: 1.70,
-    BOMB_ATTACH_DIST: 2.35,
-    BOMB_ATTACH_OFFSET: 2.55,     // posisi bom saat menempel (di belakang karakter)
+    BOMB_RADIUS: 1.80,
+    BOMB_ATTACH_DIST: 2.90,
+    BOMB_ATTACH_OFFSET: 2.92,     // posisi bom saat menempel (di belakang karakter)
     BOMB_THINK_INTERVAL: 0.05,    // pilih ulang target terdekat 20 kali per detik
     BOMB_START_DELAY: 0.6,        // jeda sebelum mulai memburu setelah "MULAI"
 
