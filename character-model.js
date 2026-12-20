@@ -48,6 +48,83 @@
     return (r << 16) | (g << 8) | b;
   }
 
+  function hexCss(c) { return '#' + ('000000' + (c >>> 0).toString(16)).slice(-6); }
+
+  function roundedRect(x, px, py, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    x.beginPath();
+    x.moveTo(px + r, py);
+    x.arcTo(px + w, py, px + w, py + h, r);
+    x.arcTo(px + w, py + h, px, py + h, r);
+    x.arcTo(px, py + h, px, py, r);
+    x.arcTo(px, py, px + w, py, r);
+    x.closePath();
+  }
+
+  // Wajah 2D hemat draw-call untuk avatar mode 'lite' (satu tekstur per
+  // kombinasi kulit/rambut/gender/bentuk wajah, dipakai ulang semua avatar).
+  const faceTexCache = new Map();
+  const faceMatCache = new Map();
+  function faceMaterial(skin, hair, isFemale, faceShape) {
+    const key = [skin, hair, isFemale ? 'f' : 'm', faceShape].join('|');
+    let mat = faceMatCache.get(key);
+    if (mat) return mat;
+    let tex = faceTexCache.get(key);
+    if (!tex) {
+      const S = 128;
+      const c = document.createElement('canvas'); c.width = c.height = S;
+      const x = c.getContext('2d');
+      x.fillStyle = hexCss(skin); x.fillRect(0, 0, S, S);
+      // pipi merona halus
+      x.fillStyle = 'rgba(255,120,125,0.15)';
+      x.beginPath(); x.ellipse(25, 84, 13, 7, 0, 0, Math.PI * 2); x.fill();
+      x.beginPath(); x.ellipse(103, 84, 13, 7, 0, 0, Math.PI * 2); x.fill();
+      const round = faceShape === 'round';
+      const eyeY = round ? 58 : 54;
+      const eyeW = isFemale ? 25 : 23, eyeH = isFemale ? 27 : 25;
+      [-1, 1].forEach(function (s) {
+        const cx = 64 + s * 27;
+        x.fillStyle = '#f8fafc';
+        roundedRect(x, cx - eyeW / 2, eyeY - eyeH / 2, eyeW, eyeH, isFemale ? 10 : 7); x.fill();
+        const pr = isFemale ? 7.4 : 6.4;
+        x.fillStyle = '#141821';
+        x.beginPath(); x.arc(cx + s * 1.2, eyeY + 1.2, pr, 0, Math.PI * 2); x.fill();
+        x.fillStyle = '#ffffff';
+        x.beginPath(); x.arc(cx + s * 1.2 - 2.2, eyeY - 1.2, 2.1, 0, Math.PI * 2); x.fill();
+        // alis
+        x.strokeStyle = hexCss(hair); x.lineWidth = isFemale ? 4.2 : 5.6; x.lineCap = 'round';
+        x.beginPath();
+        x.moveTo(cx - s * 12, eyeY - 20 + (s > 0 ? 1 : 0));
+        x.quadraticCurveTo(cx, eyeY - 26, cx + s * 12, eyeY - 21 - (s > 0 ? 1 : 0));
+        x.stroke();
+        if (isFemale) {
+          // bulu mata
+          x.strokeStyle = '#1c1f28'; x.lineWidth = 2.4;
+          x.beginPath(); x.moveTo(cx + s * 12, eyeY - 7); x.lineTo(cx + s * 17, eyeY - 10); x.stroke();
+        }
+      });
+      // hidung
+      x.strokeStyle = 'rgba(110,64,40,0.34)'; x.lineWidth = 3; x.lineCap = 'round';
+      x.beginPath(); x.moveTo(60, 72); x.quadraticCurveTo(64, 81, 69, 74); x.stroke();
+      // mulut
+      x.strokeStyle = isFemale ? '#c25563' : '#8a4b3e'; x.lineWidth = isFemale ? 5 : 4.4;
+      x.beginPath(); x.moveTo(48, 97); x.quadraticCurveTo(64, 110, 80, 97); x.stroke();
+      if (isFemale) {
+        x.strokeStyle = 'rgba(194,85,99,0.7)'; x.lineWidth = 2.4;
+        x.beginPath(); x.moveTo(54, 106); x.quadraticCurveTo(64, 111, 74, 106); x.stroke();
+      }
+      tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = 4;
+      faceTexCache.set(key, tex);
+    }
+    mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.66, metalness: 0 });
+    faceMatCache.set(key, mat);
+    return mat;
+  }
+
   function addBox(parent, w, h, d, mat, x, y, z, rot, opts) {
     opts = opts || {};
     const m = new THREE.Mesh(boxGeo(w, h, d), mat);
@@ -124,19 +201,66 @@
     if (!lite) {
       addBox(rig, 0.17, 0.1, 0.03, matAccent, 0, hipY + 0.1, torsoD / 2 + 0.03, null, { shadow: false });
     }
+    // saku belakang celana (detail map/full)
+    if (!lite) {
+      [-1, 1].forEach(function (s) {
+        addBox(rig, legW * 0.92, 0.3, 0.04, matPants, s * hipX, hipY - 0.08, -legD / 2 - 0.03, null, { shadow: false });
+        addBox(rig, legW * 1.02, 0.055, 0.045, matDark, s * hipX, hipY + 0.07, -legD / 2 - 0.032, null, { shadow: false });
+      });
+    }
+    // ---------- tas punggung / aksesori (terlihat jelas dari kamera belakang) ----------
+    const packGroup = new THREE.Group();
+    rig.add(packGroup);
+    if (shirtStyle === 'tee') {
+      // tas pinggang kecil
+      addBox(packGroup, torsoW * 0.48, 0.34, 0.22, matShirtDark, 0, hipY + 0.32, -torsoD / 2 - 0.11);
+      addBox(packGroup, 0.2, 0.08, 0.045, matAccent, 0, hipY + 0.34, -torsoD / 2 - 0.235, null, { shadow: false });
+      if (!lite) {
+        addBox(packGroup, torsoW * 0.52, 0.07, 0.26, matDark, 0, hipY + 0.48, -torsoD / 2 - 0.10, null, { shadow: false });
+      }
+    } else {
+      const packW = torsoW * 0.62, packH = torsoH * 0.52, packD = 0.28;
+      const packZ = -torsoD / 2 - packD / 2 - 0.02;
+      const packCY = torsoCenter - 0.06;
+      addBox(packGroup, packW, packH, packD, matShirtDark, 0, packCY, packZ);
+      // tutup atas
+      addBox(packGroup, packW + 0.05, 0.17, packD + 0.05, matShirt, 0, packCY + packH / 2 - 0.03, packZ, null, { shadow: false });
+      if (!lite) {
+        // saku depan, gesper, dan tali bahu
+        addBox(packGroup, packW * 0.7, packH * 0.36, 0.09, matShirt, 0, packCY - packH * 0.22, packZ - packD / 2 - 0.03, null, { shadow: false });
+        addBox(packGroup, 0.16, 0.09, 0.04, matAccent, 0, packCY + 0.02, packZ - packD / 2 - 0.045, null, { shadow: false });
+        [-1, 1].forEach(function (s) {
+          addBox(packGroup, 0.13, torsoH * 0.74, 0.035, matDark, s * torsoW * 0.25, torsoCenter + 0.1, torsoD / 2 + 0.022, null, { shadow: false });
+        });
+        if (full) addBox(packGroup, 0.1, 0.16, 0.07, matAccent, packW * 0.34, packCY - 0.04, packZ - packD / 2 - 0.055, { z: 0.25 }, { shadow: false });
+      } else {
+        addBox(packGroup, packW * 0.66, 0.07, 0.04, matAccent, 0, packCY + 0.05, packZ - packD / 2 - 0.02, null, { shadow: false });
+      }
+    }
 
     if (shirtStyle === 'jacket') {
       // jaket terbuka: panel dalam, kerah, dan garis lapel
       addBox(rig, torsoW * 0.44, torsoH * 0.66, 0.03, matInner, 0, torsoCenter + 0.02, torsoD / 2 + 0.012);
       addBox(rig, torsoW * 0.5, 0.18, 0.06, matShirt, 0, torsoTop - 0.1, torsoD / 2 - 0.04);
+      if (!lite) {
+        addBox(rig, 0.05, torsoH * 0.86, 0.034, matDark, 0, torsoCenter, torsoD / 2 + 0.018, null, { shadow: false });
+        addBox(rig, 0.12, 0.09, 0.04, matAccent, 0, torsoCenter + 0.2, torsoD / 2 + 0.036, null, { shadow: false });
+      }
       if (full) {
         addBox(rig, 0.075, torsoH * 0.72, 0.032, matShirtDark, -torsoW * 0.27, torsoCenter + 0.04, torsoD / 2 + 0.02, null, { shadow: false });
         addBox(rig, 0.075, torsoH * 0.72, 0.032, matShirtDark, torsoW * 0.27, torsoCenter + 0.04, torsoD / 2 + 0.02, null, { shadow: false });
+        [-1, 1].forEach(function (s) {
+          addBox(rig, torsoW * 0.24, 0.07, 0.04, matShirtDark, s * torsoW * 0.22, torsoCenter - 0.34, torsoD / 2 + 0.026, { z: s * 0.16 }, { shadow: false });
+        });
       }
     } else if (shirtStyle === 'hoodie') {
-      // hoodie: zipper + hood + chest patch
+      // hoodie: zipper + hood + chest patch + saku kanguru
       if (!lite) {
         addBox(rig, 0.055, torsoH * 0.84, 0.03, matDark, 0, torsoCenter - 0.02, torsoD / 2 + 0.014, null, { shadow: false });
+        addBox(rig, torsoW * 0.56, 0.34, 0.05, matShirtDark, 0, torsoCenter - 0.34, torsoD / 2 + 0.02, null, { shadow: false });
+        [-1, 1].forEach(function (s) {
+          addBox(rig, 0.055, 0.34, 0.04, matEyeWhite, s * torsoW * 0.13, torsoTop - 0.28, torsoD / 2 + 0.03, null, { shadow: false });
+        });
       }
       addBox(rig, torsoW * 0.64, 0.26, 0.3, matShirtDark, 0, torsoTop - 0.16, -torsoD / 2 + 0.02);
       if (full) {
@@ -145,7 +269,10 @@
     } else {
       // kaos sederhana dengan garis kerah dan strip dada
       addBox(rig, torsoW * 0.42, 0.08, 0.035, matShirtDark, 0, torsoTop - 0.18, torsoD / 2 + 0.02, null, { shadow: false });
-      if (full) addBox(rig, torsoW * 0.5, 0.08, 0.035, matAccent, 0, torsoCenter + 0.18, torsoD / 2 + 0.02, null, { shadow: false });
+      if (!lite) addBox(rig, torsoW * 0.5, 0.08, 0.035, matAccent, 0, torsoCenter + 0.18, torsoD / 2 + 0.02, null, { shadow: false });
+      if (full) addBox(rig, torsoW * 0.12, 0.12, 0.036, matDark, torsoW * 0.2, torsoCenter + 0.31, torsoD / 2 + 0.022, null, { shadow: false });
+      // ujung lengan kaos
+      addBox(rig, torsoW * 0.95, 0.055, torsoD * 0.9, matShirtDark, 0, torsoCenter - torsoH * 0.34, 0, null, { shadow: false });
     }
 
     // ---------------- neck / head ----------------
@@ -163,6 +290,18 @@
               : [1.0, 1.0, 1.0];
     const faceW = faceDims[0], faceH = faceDims[1], faceZ = faceDims[2] / 2;
     addBox(head, faceW, faceH, faceDims[2], matSkin, 0, 0, 0);
+
+    // wajah 2D untuk avatar 'lite' (tetap menampilkan ekspresi di balik 50 pemain)
+    if (lite) {
+      const faceW2 = faceW * 0.92, faceH2 = faceH * 0.9;
+      const facePlane = addBox(
+        head, faceW2, faceH2, 0.03,
+        faceMaterial(skin, hair, isFemale, faceShape),
+        0, -0.02, faceZ + 0.016,
+        null, { shadow: false }
+      );
+      facePlane.castShadow = false; facePlane.receiveShadow = false;
+    }
 
     // face (tidak dibuat pada mode 'lite')
     if (!lite) {
@@ -304,8 +443,13 @@
       rig.add(arm);
 
       addBox(arm, armW, armLen, armD, matShirt, 0, -armLen / 2, 0);
+      if (!lite) {
+        // manset lengan + gelang/arloji
+        addBox(arm, armW + 0.02, 0.1, armD + 0.02, matShirtDark, 0, -armLen + 0.05, 0, null, { shadow: false });
+        addBox(arm, armW + 0.04, 0.13, armD + 0.04, s < 0 ? matAccent : matDark, 0, -armLen + 0.01, 0, null, { shadow: false });
+      }
       if (full) {
-        addBox(arm, armW + 0.02, 0.1, armD + 0.02, matShirtDark, 0, -armLen + 0.03, 0, null, { shadow: false });
+        addBox(arm, armW + 0.02, 0.1, armD + 0.02, matShirtDark, 0, -armLen + 0.16, 0, null, { shadow: false });
       }
       addBox(arm, armW * 0.9, 0.28, armD * 0.92, matSkin, 0, -armLen - 0.12, 0);
 
@@ -321,7 +465,16 @@
       rig.add(leg);
 
       addBox(leg, legW, legLen, legD, matPants, 0, -legLen / 2, 0);
+      // strip samping celana (map/full)
+      if (!lite) {
+        addBox(leg, 0.06, legLen * 0.72, legD + 0.02, matDark, s * (legW / 2 + 0.004), -legLen * 0.48, 0, null, { shadow: false });
+      }
+      // sepatu: sol putih + hak beraksen
       addBox(leg, legW + 0.06, 0.26, legD + 0.28, matShoe, 0, -hipY + 0.13, 0.13);
+      if (!lite) {
+        addBox(leg, legW + 0.085, 0.075, legD + 0.31, matEyeWhite, 0, -hipY + 0.04, 0.13, null, { shadow: false });
+        addBox(leg, legW * 0.72, 0.07, 0.06, matAccent, 0, -hipY + 0.18, 0.13 + (legD + 0.28) / 2 + 0.012, null, { shadow: false });
+      }
       if (full) {
         addBox(leg, legW + 0.08, 0.06, legD + 0.3, matAccent, 0, -hipY + 0.03, 0.13, null, { shadow: false });
       }
@@ -337,6 +490,7 @@
       legL: legL,
       legR: legR,
       ponytail: ponytail,
+      pack: packGroup,
       hairStyle: hairStyle,
       gender: isFemale ? 'female' : 'male'
     };

@@ -291,17 +291,65 @@
   const CAM_DIST = 110;
   const CAM_BASE = CAM_TARGET.clone().addScaledVector(CAM_DIR, CAM_DIST);
   const Y_AXIS = new THREE.Vector3(0, 1, 0);
-  let cameraRotation = 0;
+  const TWO_PI = Math.PI * 2;
+  const CAM_ROT_STEP = Math.PI * 2 / 3;
+  const CAM_DRAG_SENS = 0.0082;     // rad per piksel drag (sekitar 255 px = 120°)
+  const CAM_SMOOTH = 19;            // kecepatan kamera menyusul target
+  const CAM_KEY_SPEED = 2.15;       // rad/detik saat menahan Q/E
+  const CAM_INERTIA_DAMP = 3.6;
+  const CAM_INERTIA_MAX = 7.5;
+  function normAngle(a) { a %= TWO_PI; if (a < 0) a += TWO_PI; return a; }
+  function angleDelta(from, to) { return ((to - from + Math.PI) % TWO_PI + TWO_PI) % TWO_PI - Math.PI; }
+  let cameraRotation = 0;           // sudut kamera saat ini (halus, mengikuti target)
+  let cameraTarget = 0;             // sudut tujuan hasil drag / tombol / Q-E
+  let cameraInertia = 0;            // sisa momentum setelah drag dilepas
+  let cameraPointer = null;
+  const cameraPointers = new Map();
+  let cameraSaveAccum = 0, cameraDirty = false;
   try {
     const savedRotation = parseFloat(localStorage.getItem('sba_map_rotation'));
-    const rotStep = Math.PI * 2 / 3;
     if (isFinite(savedRotation)) {
-      // Putaran selalu dikembalikan ke kelipatan 120° agar tampilan tidak miring.
-      cameraRotation = (Math.round(savedRotation / rotStep) * rotStep) % (Math.PI * 2);
-      if (cameraRotation < 0) cameraRotation += Math.PI * 2;
-      localStorage.setItem('sba_map_rotation', String(cameraRotation));
+      cameraRotation = normAngle(savedRotation);
+      cameraTarget = cameraRotation;
     }
   } catch (e) {}
+  function markCameraDirty() { cameraDirty = true; }
+  function flushCameraSave(dt, force) {
+    cameraSaveAccum += dt || 0;
+    if (!force) {
+      if (!cameraDirty || cameraSaveAccum < 0.35) return;
+    }
+    cameraSaveAccum = 0; cameraDirty = false;
+    try { localStorage.setItem('sba_map_rotation', String(cameraTarget)); } catch (e) {}
+  }
+  function updateCameraOrbit(dt, allowKeys) {
+    dt = Math.max(0, Math.min(dt || 0, 0.1));
+    let keyDir = 0;
+    if (allowKeys && screen === 'game') {
+      if (keys['KeyQ'] || keys['BracketLeft']) keyDir -= 1;
+      if (keys['KeyE'] || keys['BracketRight']) keyDir += 1;
+    }
+    if (keyDir) {
+      cameraInertia = 0;
+      cameraTarget = normAngle(cameraTarget + keyDir * CAM_KEY_SPEED * dt);
+      markCameraDirty();
+    } else if (!cameraPointer && Math.abs(cameraInertia) > 0.002) {
+      cameraTarget = normAngle(cameraTarget + cameraInertia * dt);
+      cameraInertia *= Math.exp(-dt * CAM_INERTIA_DAMP);
+      markCameraDirty();
+    } else if (!cameraPointer) {
+      cameraInertia = 0;
+    }
+    const diff = angleDelta(cameraRotation, cameraTarget);
+    if (Math.abs(diff) > 0.00004) {
+      cameraRotation = normAngle(cameraRotation + diff * (1 - Math.exp(-dt * CAM_SMOOTH)));
+    } else if (cameraRotation !== cameraTarget) {
+      cameraRotation = cameraTarget;
+    }
+    if (screen !== 'game' && cameraRotation !== lastFitRotation) fitCamera();
+    if (cameraDirty) flushCameraSave(dt, false);
+  }
+  window.addEventListener('pagehide', function () { flushCameraSave(0, true); });
   const CAM_FWD = CAM_DIR.clone().negate();
   const CAM_RIGHT = new THREE.Vector3().crossVectors(CAM_FWD, new THREE.Vector3(0, 1, 0)).normalize();
   const CAM_SCREEN_UP = new THREE.Vector3().crossVectors(CAM_RIGHT, CAM_FWD).normalize();
@@ -338,7 +386,7 @@
     return points;
   })();
 
-  let lastRenderW = 0, lastRenderH = 0;
+  let lastRenderW = 0, lastRenderH = 0, lastFitRotation = NaN;
   function fitCamera() {
     const aspect = window.innerWidth / window.innerHeight;
     const cr = Math.cos(cameraRotation), sr = Math.sin(cameraRotation);
@@ -368,6 +416,7 @@
     cam.left = cx - viewW / 2; cam.right = cx + viewW / 2;
     cam.top = cy + viewH / 2; cam.bottom = cy - viewH / 2;
     cam.updateProjectionMatrix();
+    lastFitRotation = cameraRotation;
     tpCam.aspect = aspect;
     tpCam.updateProjectionMatrix();
     if (lastRenderW !== window.innerWidth || lastRenderH !== window.innerHeight) {
@@ -394,27 +443,332 @@
   rim.position.set(-26, 30, 34);
   scene.add(rim);
 
+  // ---------- langit dinamis (kubah gradasi, awan, matahari/bulan, bintang) ----------
+  const skyCanvas = document.createElement('canvas');
+  skyCanvas.width = 8; skyCanvas.height = 256;
+  const skyCtx = skyCanvas.getContext('2d');
+  const skyTexture = new THREE.CanvasTexture(skyCanvas);
+  skyTexture.minFilter = THREE.LinearFilter;
+  skyTexture.magFilter = THREE.LinearFilter;
+  const skyDome = new THREE.Mesh(
+    new THREE.SphereGeometry(270, 24, 16),
+    new THREE.MeshBasicMaterial({ map: skyTexture, side: THREE.BackSide, fog: false, depthWrite: false })
+  );
+  skyDome.renderOrder = -20; skyDome.frustumCulled = false; scene.add(skyDome);
+
+  const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, fog: false, depthWrite: false });
+  const cloudGeo = new THREE.IcosahedronGeometry(1, 1);
+  const cloudGroup = new THREE.Group();
+  const cloudRng = makeThemeRng(0xc10d5);
+  for (let i = 0; i < 7; i++) {
+    const ang = (i / 7) * TWO_PI + cloudRng() * 0.5;
+    const dist = 150 + cloudRng() * 55;
+    const cloud = new THREE.Group();
+    cloud.position.set(Math.cos(ang) * dist, 56 + cloudRng() * 26, Math.sin(ang) * dist);
+    for (let k = 0; k < 4; k++) {
+      const blob = new THREE.Mesh(cloudGeo, cloudMat);
+      blob.position.set((k - 1.5) * 5.2 + (cloudRng() - 0.5) * 2.2, (cloudRng() - 0.5) * 1.6, (cloudRng() - 0.5) * 3.5);
+      const s = 3.4 + cloudRng() * 2.8;
+      blob.scale.set(s * (1.3 + cloudRng() * 0.5), s * 0.55, s);
+      blob.rotation.y = cloudRng() * TWO_PI;
+      blob.renderOrder = -18;
+      cloud.add(blob);
+    }
+    cloudGroup.add(cloud);
+  }
+  scene.add(cloudGroup);
+
+  const sunDisc = new THREE.Mesh(
+    new THREE.CircleGeometry(13, 36),
+    new THREE.MeshBasicMaterial({ color: 0xfff1c2, fog: false, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide })
+  );
+  sunDisc.position.set(22, 52, -30).normalize().multiplyScalar(236);
+  sunDisc.lookAt(0, 0, 0);
+  sunDisc.renderOrder = -19; scene.add(sunDisc);
+
+  const starCount = 280;
+  const starPositions = new Float32Array(starCount * 3);
+  const starRng = makeThemeRng(0x57a25);
+  for (let i = 0; i < starCount; i++) {
+    const a = starRng() * TWO_PI;
+    const y = 0.12 + starRng() * 0.88;
+    const r = Math.sqrt(Math.max(0, 1 - y * y)) * 244;
+    starPositions[i * 3] = Math.cos(a) * r;
+    starPositions[i * 3 + 1] = y * 244;
+    starPositions[i * 3 + 2] = Math.sin(a) * r;
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+  const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
+    color: 0xdbe8ff, size: 1.65, sizeAttenuation: true, transparent: true, opacity: 0.85,
+    depthWrite: false, fog: false
+  }));
+  stars.renderOrder = -19; stars.frustumCulled = false; stars.visible = false; scene.add(stars);
+
+  function paintSky(style, isNight) {
+    const top = new THREE.Color(style.bg);
+    const horizon = new THREE.Color(style.fogColor);
+    if (isNight) {
+      top.multiplyScalar(0.6);
+      horizon.lerp(new THREE.Color(0xb9d1ff), 0.2);
+    } else {
+      top.multiplyScalar(0.78);
+      horizon.lerp(new THREE.Color(0xffffff), 0.5);
+    }
+    const g = skyCtx.createLinearGradient(0, 0, 0, skyCanvas.height);
+    g.addColorStop(0, '#' + top.getHexString());
+    g.addColorStop(0.36, '#' + top.clone().lerp(horizon, 0.55).getHexString());
+    g.addColorStop(0.5, '#' + horizon.getHexString());
+    g.addColorStop(1, '#' + horizon.clone().multiplyScalar(0.86).getHexString());
+    skyCtx.fillStyle = g; skyCtx.fillRect(0, 0, skyCanvas.width, skyCanvas.height);
+    skyTexture.needsUpdate = true;
+  }
+
+  // ---------- tekstur prosedural lantai & dinding ----------
+  function makeCanvasTexture(size, draw, repeatX, repeatY) {
+    const tile = document.createElement('canvas'); tile.width = tile.height = size;
+    draw(tile.getContext('2d'), size);
+    const tex = new THREE.CanvasTexture(tile);
+    // Cermin-sambung membuat motif acak/grid mulus di batas ubin tanpa mipmap seam.
+    tex.wrapS = tex.wrapT = THREE.MirroredRepeatWrapping;
+    tex.repeat.set(repeatX || 1, repeatY || 1);
+    tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 1);
+    return tex;
+  }
+
+  function drawForestFloor(x, s) {
+    const rng = makeThemeRng(0x1f0e57);
+    x.fillStyle = '#35633b'; x.fillRect(0, 0, s, s);
+    const tones = ['#2d5834', '#3c7044', '#29522f', '#448052', '#3a6a3a', '#4a7f45'];
+    for (let i = 0; i < 95; i++) {
+      const cx = rng() * s, cy = rng() * s, r = 16 + rng() * 58;
+      const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+      const col = tones[i % tones.length];
+      g.addColorStop(0, col + 'b0'); g.addColorStop(1, col + '00');
+      x.fillStyle = g; x.fillRect(cx - r, cy - r, r * 2, r * 2);
+    }
+    const blades = ['#5b9a57', '#4c8a4d', '#2a5630', '#66a65d', '#3a703d'];
+    for (let i = 0; i < 3000; i++) {
+      const px = rng() * s, py = rng() * s, len = 3 + rng() * 7, lean = (rng() - 0.5) * 4;
+      x.strokeStyle = blades[i % blades.length];
+      x.globalAlpha = 0.28 + rng() * 0.34;
+      x.lineWidth = rng() < 0.2 ? 2 : 1;
+      x.beginPath(); x.moveTo(px, py); x.lineTo(px + lean, py - len); x.stroke();
+    }
+    for (let i = 0; i < 90; i++) {
+      x.fillStyle = ['#dfe9a7', '#9fd18a', '#f2e6a2'][i % 3];
+      x.globalAlpha = 0.32;
+      x.beginPath(); x.arc(rng() * s, rng() * s, 1 + rng() * 1.3, 0, TWO_PI); x.fill();
+    }
+    x.globalAlpha = 1;
+  }
+  function drawRuinsFloor(x, s) {
+    const rng = makeThemeRng(0x2b1a5);
+    x.fillStyle = '#6b665f'; x.fillRect(0, 0, s, s);
+    for (let gy = 0; gy < 4; gy++) {
+      for (let gx = 0; gx < 4; gx++) {
+        x.fillStyle = ['#6f6a62', '#68635c', '#746e65', '#635e58'][Math.floor(rng() * 4)];
+        x.fillRect(gx * s / 4, gy * s / 4, s / 4, s / 4);
+      }
+    }
+    for (let i = 0; i < 44; i++) {
+      const cx = rng() * s, cy = rng() * s, r = 18 + rng() * 55;
+      const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+      const col = i % 3 === 0 ? '#5d644f' : (i % 3 === 1 ? '#56514b' : '#80796d');
+      g.addColorStop(0, col + '55'); g.addColorStop(1, col + '00');
+      x.fillStyle = g; x.fillRect(cx - r, cy - r, r * 2, r * 2);
+    }
+    x.strokeStyle = 'rgba(35,32,29,0.55)'; x.lineWidth = 3;
+    for (let i = 0; i <= 4; i++) {
+      x.beginPath(); x.moveTo(i * s / 4, 0); x.lineTo(i * s / 4, s); x.stroke();
+      x.beginPath(); x.moveTo(0, i * s / 4); x.lineTo(s, i * s / 4); x.stroke();
+    }
+    x.strokeStyle = 'rgba(255,245,230,0.10)'; x.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      x.beginPath(); x.moveTo(i * s / 4 + 2, 0); x.lineTo(i * s / 4 + 2, s); x.stroke();
+      x.beginPath(); x.moveTo(0, i * s / 4 + 2); x.lineTo(s, i * s / 4 + 2); x.stroke();
+    }
+    for (let i = 0; i < 18; i++) {
+      let px = rng() * s, py = rng() * s;
+      x.strokeStyle = 'rgba(28,25,22,0.55)'; x.lineWidth = 1 + rng() * 0.8;
+      x.beginPath(); x.moveTo(px, py);
+      for (let k = 0; k < 5; k++) { px += (rng() - 0.5) * 38; py += (rng() - 0.5) * 38; x.lineTo(px, py); }
+      x.stroke();
+    }
+    for (let i = 0; i < 900; i++) {
+      x.fillStyle = rng() < 0.5 ? 'rgba(255,245,230,0.10)' : 'rgba(20,18,16,0.14)';
+      const sz = 0.8 + rng() * 1.8;
+      x.fillRect(rng() * s, rng() * s, sz, sz);
+    }
+  }
+  function drawClassicFloor(x, s) {
+    const rng = makeThemeRng(0xc1a551c);
+    x.fillStyle = '#2b3a54'; x.fillRect(0, 0, s, s);
+    const n = 4, cell = s / n;
+    for (let gy = 0; gy < n; gy++) {
+      for (let gx = 0; gx < n; gx++) {
+        x.fillStyle = ['#2d3d58', '#2a3850', '#31425e', '#28364c'][(gx + gy * 2) % 4];
+        x.fillRect(gx * cell + 2, gy * cell + 2, cell - 4, cell - 4);
+        x.strokeStyle = 'rgba(125,170,230,0.16)'; x.lineWidth = 1.2;
+        x.strokeRect(gx * cell + 9, gy * cell + 9, cell - 18, cell - 18);
+      }
+    }
+    x.strokeStyle = 'rgba(10,15,25,0.85)'; x.lineWidth = 4;
+    for (let i = 0; i <= n; i++) {
+      x.beginPath(); x.moveTo(i * cell, 0); x.lineTo(i * cell, s); x.stroke();
+      x.beginPath(); x.moveTo(0, i * cell); x.lineTo(s, i * cell); x.stroke();
+    }
+    x.strokeStyle = 'rgba(95,208,245,0.28)'; x.lineWidth = 1.5;
+    for (let i = 0; i <= n; i++) {
+      x.beginPath(); x.moveTo(i * cell + 3, 0); x.lineTo(i * cell + 3, s); x.stroke();
+      x.beginPath(); x.moveTo(0, i * cell + 3); x.lineTo(s, i * cell + 3); x.stroke();
+    }
+    for (let i = 0; i < 160; i++) {
+      x.fillStyle = rng() < 0.55 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.10)';
+      x.fillRect(rng() * s, rng() * s, 2 + rng() * 5, 1 + rng() * 2);
+    }
+  }
+  const floorTextures = {
+    forest: makeCanvasTexture(512, drawForestFloor, 9, 9),
+    ruins: makeCanvasTexture(512, drawRuinsFloor, 9, 9),
+    classic: makeCanvasTexture(512, drawClassicFloor, 8, 8)
+  };
+
+  // tekstur dinding netral (diwarnai oleh material.color tema)
+  function drawWallTexture(kind) {
+    return function (x, s) {
+      const rng = makeThemeRng(kind === 'tech' ? 0x7ec4a : (kind === 'concrete' ? 0xc0c0a : 0x305527));
+      x.fillStyle = '#f4f4f4'; x.fillRect(0, 0, s, s);
+      if (kind === 'moss') {
+        const rows = 4, rowH = s / rows;
+        for (let r = 0; r < rows; r++) {
+          const y = r * rowH;
+          let bx = r % 2 ? -rowH * 0.55 : 0;
+          while (bx < s) {
+            const bw = rowH * (1.1 + rng() * 0.7);
+            x.fillStyle = rng() < 0.5 ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.07)';
+            x.fillRect(bx + 2, y + 2, bw - 4, rowH - 4);
+            x.fillStyle = 'rgba(25,35,25,0.5)';
+            x.fillRect(bx - 1, y, 3, rowH);
+            bx += bw;
+          }
+          x.fillStyle = 'rgba(25,35,25,0.42)';
+          x.fillRect(0, y - 1, s, 3);
+        }
+        for (let i = 0; i < 34; i++) {
+          const cx = rng() * s, cy = rng() * s, r = 5 + rng() * 16;
+          x.fillStyle = 'rgba(150,205,115,0.20)';
+          x.beginPath(); x.ellipse(cx, cy, r, r * 0.6, rng() * 3, 0, TWO_PI); x.fill();
+        }
+        for (let i = 0; i < 320; i++) {
+          x.fillStyle = rng() < 0.5 ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.14)';
+          x.fillRect(rng() * s, rng() * s, 1 + rng() * 2.5, 1 + rng() * 2.5);
+        }
+      } else if (kind === 'concrete') {
+        x.fillStyle = 'rgba(0,0,0,0.06)';
+        for (let i = 0; i < 26; i++) x.fillRect(rng() * s, rng() * s, 20 + rng() * 70, 8 + rng() * 24);
+        x.strokeStyle = 'rgba(30,28,25,0.42)'; x.lineWidth = 3;
+        for (let i = 0; i < 2; i++) {
+          const y = i * s / 2 + 1;
+          x.beginPath(); x.moveTo(0, y); x.lineTo(s, y); x.stroke();
+          const px = i * s / 2 + s / 4;
+          x.beginPath(); x.moveTo(px, i * s / 2); x.lineTo(px, (i + 1) * s / 2); x.stroke();
+        }
+        x.strokeStyle = 'rgba(255,255,255,0.22)'; x.lineWidth = 1.5;
+        x.beginPath(); x.moveTo(0, 3); x.lineTo(s, 3); x.stroke();
+        for (let i = 0; i < 8; i++) {
+          x.fillStyle = 'rgba(25,23,21,0.32)';
+          x.beginPath(); x.arc(rng() * s, rng() * s, 2.2, 0, TWO_PI); x.fill();
+        }
+        for (let i = 0; i < 7; i++) {
+          let px = rng() * s, py = rng() * s;
+          x.strokeStyle = 'rgba(28,25,22,0.45)'; x.lineWidth = 1.2;
+          x.beginPath(); x.moveTo(px, py);
+          for (let k = 0; k < 5; k++) { px += (rng() - 0.5) * 36; py += (rng() - 0.5) * 42; x.lineTo(px, py); }
+          x.stroke();
+        }
+        for (let i = 0; i < 380; i++) {
+          x.fillStyle = rng() < 0.5 ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.12)';
+          const sz = 1 + rng() * 2.5;
+          x.fillRect(rng() * s, rng() * s, sz, sz);
+        }
+      } else {
+        // panel teknologi: bingkai, garis aksen, baut
+        x.strokeStyle = 'rgba(25,32,45,0.55)'; x.lineWidth = 4;
+        x.strokeRect(7, 7, s - 14, s - 14);
+        x.strokeStyle = 'rgba(255,255,255,0.35)'; x.lineWidth = 1.5;
+        x.strokeRect(13, 13, s - 26, s - 26);
+        x.fillStyle = 'rgba(0,0,0,0.14)';
+        x.fillRect(0, s * 0.64, s, s * 0.13);
+        x.fillStyle = 'rgba(255,255,255,0.5)';
+        for (let i = 0; i < 4; i++) x.fillRect(34 + i * 46, s * 0.30, 30, 5);
+        x.fillStyle = 'rgba(0,0,0,0.35)';
+        [[20, 20], [s - 20, 20], [20, s - 20], [s - 20, s - 20]].forEach(function (p) {
+          x.beginPath(); x.arc(p[0], p[1], 4.2, 0, TWO_PI); x.fill();
+        });
+        x.fillStyle = 'rgba(0,0,0,0.12)';
+        for (let i = 0; i < 170; i++) x.fillRect(rng() * s, rng() * s, 1 + rng() * 3, 1 + rng() * 2);
+      }
+    };
+  }
+  const wallTextures = {
+    forest: makeCanvasTexture(256, drawWallTexture('moss'), 1, 1),
+    ruins: makeCanvasTexture(256, drawWallTexture('concrete'), 1, 1),
+    classic: makeCanvasTexture(256, drawWallTexture('tech'), 1, 1)
+  };
+  function tileBoxUV(geo, w, h, d, tileW, tileH) {
+    const uv = geo.attributes.uv;
+    const spans = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; // +x -x +y -y +z -z
+    for (let f = 0; f < 6; f++) {
+      const su = spans[f][0] / tileW, sv = spans[f][1] / tileH;
+      for (let k = 0; k < 4; k++) {
+        const idx = f * 4 + k;
+        uv.setXY(idx, uv.getX(idx) * su, uv.getY(idx) * sv);
+      }
+    }
+    uv.needsUpdate = true;
+  }
+
   // ---------- arena floor ----------
   const apron = new THREE.Mesh(new THREE.BoxGeometry(W + 8, 0.6, D + 8), new THREE.MeshStandardMaterial({ color: 0x161d2b, roughness: 0.95 }));
   apron.position.y = -0.55; apron.receiveShadow = true; scene.add(apron);
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(W, 0.5, D), new THREE.MeshStandardMaterial({ color: 0x2f3a4e, roughness: 0.92 }));
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.02, map: floorTextures.forest });
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(W, 0.5, D), floorMat);
   floor.position.y = -0.25; floor.receiveShadow = true; scene.add(floor);
   const grid = new THREE.GridHelper(W, 20, 0x4c5f7d, 0x3a4860);
-  grid.position.y = 0.02; grid.material.transparent = true; grid.material.opacity = 0.85; scene.add(grid);
+  grid.position.y = 0.016; grid.material.transparent = true; grid.material.opacity = 0.85; scene.add(grid);
+
+  // emblem lantai arena (ring dekoratif, bukan rintangan)
+  const emblemMat = new THREE.MeshBasicMaterial({ color: 0xd7f2b0, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
+  const arenaEmblem = new THREE.Group();
+  const emblemRingOuter = new THREE.Mesh(new THREE.RingGeometry(26.6, 27.15, 72), emblemMat);
+  emblemRingOuter.rotation.x = -Math.PI / 2; arenaEmblem.add(emblemRingOuter);
+  const emblemRingInner = new THREE.Mesh(new THREE.RingGeometry(21.7, 22.08, 64), emblemMat);
+  emblemRingInner.rotation.x = -Math.PI / 2; arenaEmblem.add(emblemRingInner);
+  for (let i = 0; i < 4; i++) {
+    const arc = new THREE.Mesh(new THREE.RingGeometry(17.0, 17.38, 24, 1, i * Math.PI / 2 + 0.14, Math.PI / 2 - 0.28), emblemMat);
+    arc.rotation.x = -Math.PI / 2; arenaEmblem.add(arc);
+  }
+  arenaEmblem.position.y = 0.03; scene.add(arenaEmblem);
 
   // ---------- walls ----------
   const wallMat = {
-    innerBody: new THREE.MeshStandardMaterial({ color: 0x8f9bb3, roughness: 0.8 }),
+    innerBody: new THREE.MeshStandardMaterial({ color: 0x8f9bb3, roughness: 0.82, map: wallTextures.forest }),
     innerCap: new THREE.MeshStandardMaterial({ color: 0xc9d4e6, roughness: 0.72 }),
-    outerBody: new THREE.MeshStandardMaterial({ color: 0x3f4d68, roughness: 0.85 }),
-    outerCap: new THREE.MeshStandardMaterial({ color: 0x59b9df, roughness: 0.6, emissive: 0x082b3a, emissiveIntensity: 0.45 })
+    outerBody: new THREE.MeshStandardMaterial({ color: 0x3f4d68, roughness: 0.86, map: wallTextures.forest }),
+    outerCap: new THREE.MeshStandardMaterial({ color: 0x59b9df, roughness: 0.6, emissive: 0x082b3a, emissiveIntensity: 0.45 }),
+    plinth: new THREE.MeshStandardMaterial({ color: 0x243a28, roughness: 0.94 })
   };
   function addWall(x, z, w, d, bodyMat, capMat) {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(w, WALL_H, d), bodyMat);
+    const bodyGeo = new THREE.BoxGeometry(w, WALL_H, d);
+    tileBoxUV(bodyGeo, w, WALL_H, d, 4, 3);
+    const body = new THREE.Mesh(bodyGeo, bodyMat);
     body.position.set(x, WALL_H / 2, z); body.castShadow = true; body.receiveShadow = true; scene.add(body);
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.16, d + 0.08), capMat);
-    cap.position.set(x, WALL_H + 0.08, z); cap.castShadow = true; cap.receiveShadow = true; scene.add(cap);
-    return [body, cap];
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.18, d + 0.14), capMat);
+    cap.position.set(x, WALL_H + 0.09, z); cap.castShadow = true; cap.receiveShadow = true; scene.add(cap);
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, 0.34, d + 0.16), wallMat.plinth);
+    plinth.position.set(x, 0.17, z); plinth.castShadow = false; plinth.receiveShadow = true; scene.add(plinth);
+    return [body, cap, plinth];
   }
   const T = WALL_T;
   addWall(0, -D / 2, W + T * 2, T, wallMat.outerBody, wallMat.outerCap);
@@ -425,7 +779,50 @@
   function applyWalls(ids) {
     for (let i = 0; i < innerWalls.length; i++) {
       const on = ids.indexOf(i) >= 0;
-      innerWalls[i][0].visible = on; innerWalls[i][1].visible = on;
+      for (let j = 0; j < innerWalls[i].length; j++) innerWalls[i][j].visible = on;
+    }
+  }
+
+  // ---------- bantalan spawn bom di lantai arena ----------
+  const padBaseMat = new THREE.MeshStandardMaterial({ color: 0x1b2434, roughness: 0.55, metalness: 0.42 });
+  const padDeckMat = new THREE.MeshStandardMaterial({ color: 0x2b3a52, roughness: 0.5, metalness: 0.35 });
+  const padGlowMat = new THREE.MeshBasicMaterial({ color: 0xff7a3b, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false });
+  const padGlowMatSoft = new THREE.MeshBasicMaterial({ color: 0xffc46b, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
+  const padBaseGeo = new THREE.CylinderGeometry(3.2, 3.45, 0.14, 32);
+  const padDeckGeo = new THREE.CylinderGeometry(2.82, 2.96, 0.08, 32);
+  const padRingGeo = new THREE.RingGeometry(2.46, 2.72, 40); padRingGeo.rotateX(-Math.PI / 2);
+  const padOuterGeo = new THREE.RingGeometry(3.46, 3.62, 48); padOuterGeo.rotateX(-Math.PI / 2);
+  const padTickGeo = new THREE.BoxGeometry(0.56, 0.035, 0.18);
+  const padGroups = [];
+  GL.BOMB_SPAWNS.forEach(function (sp, idx) {
+    const g = new THREE.Group(); g.position.set(sp.x, 0, sp.z);
+    const base = new THREE.Mesh(padBaseGeo, padBaseMat); base.position.y = 0.07; base.receiveShadow = true; g.add(base);
+    const deck = new THREE.Mesh(padDeckGeo, padDeckMat); deck.position.y = 0.15; deck.receiveShadow = true; g.add(deck);
+    const ring = new THREE.Mesh(padRingGeo, padGlowMat); ring.position.y = 0.205; g.add(ring);
+    const outer = new THREE.Mesh(padOuterGeo, padGlowMatSoft); outer.position.y = 0.038; g.add(outer);
+    const ticks = new THREE.Group();
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * TWO_PI;
+      const tick = new THREE.Mesh(padTickGeo, padGlowMat);
+      tick.position.set(Math.cos(a) * 3.02, 0.205, Math.sin(a) * 3.02);
+      tick.rotation.y = -a;
+      ticks.add(tick);
+    }
+    g.add(ticks);
+    scene.add(g);
+    padGroups.push({ g: g, ring: ring, outer: outer, ticks: ticks, x: sp.x, z: sp.z, phase: idx * 2.1 });
+  });
+  function updateArenaDecor(t) {
+    arenaEmblem.rotation.y = t * 0.03;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 2.4);
+    padGlowMat.opacity = 0.46 + 0.26 * pulse;
+    padGlowMatSoft.opacity = 0.26 + 0.22 * (0.5 + 0.5 * Math.sin(t * 2.0 + 1.1));
+    for (let i = 0; i < padGroups.length; i++) {
+      const pad = padGroups[i];
+      pad.g.visible = Math.abs(pad.x) < visHalf - 2.5 && Math.abs(pad.z) < visHalf - 2.5;
+      pad.ticks.rotation.y = t * 0.42 + pad.phase;
+      const sc = 1 + 0.035 * Math.sin(t * 3.1 + pad.phase);
+      pad.ring.scale.setScalar(sc); pad.outer.scale.setScalar(2 - sc);
     }
   }
 
@@ -506,7 +903,7 @@
         sunColor: 0xfff1dd, sunInt: 1.02, rimColor: 0x6ea8ff, rimInt: 0.32,
         floor: 0x34425b, apron: 0x182130, outer: 0x111927,
         wallBody: 0x8f9bb3, wallCap: 0xc9d4e6, outerBody: 0x3f4d68, outerCap: 0x59b9df,
-        grid: true, gridOpacity: 0.68
+        grid: true, gridOpacity: 0.26
       },
       night: {
         bg: 0x070b13, fogColor: 0x070b13, fogDensity: 0.0042,
@@ -514,7 +911,7 @@
         sunColor: 0xaac4ff, sunInt: 0.78, rimColor: 0x52b9e8, rimInt: 0.46,
         floor: 0x1d2738, apron: 0x101722, outer: 0x0c111b,
         wallBody: 0x515c72, wallCap: 0x7c879f, outerBody: 0x2a3448, outerCap: 0x3c8bab,
-        grid: true, gridOpacity: 0.42
+        grid: true, gridOpacity: 0.2
       }
     }
   };
@@ -918,7 +1315,8 @@
     hemi.color.setHex(style.hemiSky); hemi.groundColor.setHex(style.hemiGround); hemi.intensity = style.hemiInt;
     sun.color.setHex(style.sunColor); sun.intensity = style.sunInt;
     rim.color.setHex(style.rimColor); rim.intensity = style.rimInt;
-    floor.material.color.setHex(style.floor);
+    floorMat.map = floorTextures[theme] || floorTextures.forest;
+    floorMat.color.setHex(isNight ? 0xa8b7d4 : 0xffffff);
     apron.material.color.setHex(style.apron);
     outerGround.material.color.setHex(style.outer);
     outerGround.visible = theme !== 'classic';
@@ -926,8 +1324,24 @@
     if (grid.visible) grid.material.opacity = style.gridOpacity;
     wallMat.innerBody.color.setHex(style.wallBody); wallMat.innerCap.color.setHex(style.wallCap);
     wallMat.outerBody.color.setHex(style.outerBody); wallMat.outerCap.color.setHex(style.outerCap);
+    const wallTexture = wallTextures[theme] || wallTextures.forest;
+    wallMat.innerBody.map = wallTexture; wallMat.outerBody.map = wallTexture;
+    wallMat.plinth.color.setHex(style.wallBody).multiplyScalar(0.62);
     wallMat.outerCap.emissive.setHex(theme === 'classic' ? 0x082b3a : 0x000000);
     wallMat.outerCap.emissiveIntensity = theme === 'classic' ? (isNight ? 0.65 : 0.45) : 0;
+
+    // langit & pencahayaan suasana
+    paintSky(style, isNight);
+    sunDisc.material.color.setHex(isNight ? 0xd6e4ff : 0xfff1c2);
+    sunDisc.scale.setScalar(isNight ? 0.72 : 1);
+    sunDisc.material.opacity = isNight ? 0.9 : 0.95;
+    stars.visible = isNight;
+    cloudMat.color.setHex(isNight ? 0x3a4d70 : (theme === 'ruins' ? 0xf1e5d0 : 0xffffff));
+    cloudMat.opacity = isNight ? 0.2 : (theme === 'ruins' ? 0.42 : 0.55);
+    emblemMat.color.setHex(theme === 'classic' ? 0x5fd0f5 : (theme === 'ruins' ? 0xffc27a : 0xd7f2b0));
+    emblemMat.opacity = isNight ? 0.3 : 0.22;
+    padGlowMat.color.setHex(isNight ? 0xff8a45 : 0xff7a3b);
+    padGlowMatSoft.color.setHex(isNight ? 0xffd27a : 0xffc46b);
 
     const forestOn = theme === 'forest';
     const ruinsOn = theme === 'ruins';
@@ -946,6 +1360,7 @@
   }
 
   function updateArenaAmbient(t) {
+    cloudGroup.rotation.y = t * 0.004;
     const isNight = arenaLook.weather === 'night';
     if (!isNight) return;
     if (arenaLook.theme === 'forest') {
@@ -1302,10 +1717,12 @@
       let yawDelta = (p.yaw - a.rotation.y + Math.PI * 3) % (Math.PI * 2) - Math.PI;
       a.rotation.y += yawDelta * smooth;
       const attached = !!(activeSim && p.attachedBombId >= 0 && p.alive);
-      const moving = activeSim ? Math.hypot(p.vx, p.vz) : 0;
-      const speedF = clamp(moving / 8.2, 0, 1);
+      const moving = activeSim ? Math.hypot(p.vx || 0, p.vz || 0) : 0;
+      const maxSpeed = (activeSim && activeSim.cfg && activeSim.cfg.PLAYER_SPEED) || 9.2;
+      const speedF = clamp(moving / (maxSpeed * 0.9), 0, 1);
       anim.amp += (speedF - anim.amp) * Math.min(1, dt * 10);
-      anim.phase += dt * (4 + moving * 1.15);
+      anim.phase += dt * (4.9 + moving * 1.08);
+      const amp = anim.amp;
       if (attached) {
         const fl = Math.sin(t * 26 + i * 1.3);
         if (u.armL) { u.armL.rotation.x = -2.5 + fl * 0.5; u.armL.rotation.z = -0.25 + fl * 0.15; }
@@ -1313,24 +1730,91 @@
         if (u.legL) u.legL.rotation.x = fl * 0.35;
         if (u.legR) u.legR.rotation.x = -fl * 0.35;
         u.rig.position.y = Math.abs(Math.sin(t * 17 + i)) * 0.2;
+        u.rig.rotation.x = -0.06;
         u.rig.rotation.z = Math.sin(t * 31 + i) * 0.07;
+        if (u.head) {
+          u.head.rotation.x = Math.sin(t * 27 + i * 2.1) * 0.07;
+          u.head.rotation.y = Math.sin(t * 21 + i * 1.7) * 0.11;
+          u.head.rotation.z = Math.sin(t * 24 + i) * 0.05;
+        }
         px += Math.sin(t * 47 + i * 3) * 0.045;
         pz += Math.cos(t * 41 + i * 2) * 0.045;
       } else {
-        const sw = Math.sin(anim.phase) * anim.amp;
-        const sw2 = Math.sin(anim.phase + Math.PI) * anim.amp;
-        if (u.legL) u.legL.rotation.x = sw * 0.78;
-        if (u.legR) u.legR.rotation.x = sw2 * 0.78;
-        if (u.armL) { u.armL.rotation.x = sw2 * 0.62; u.armL.rotation.z = -0.05; }
-        if (u.armR) { u.armR.rotation.x = sw * 0.62; u.armR.rotation.z = 0.05; }
-        u.rig.position.y = Math.abs(Math.sin(anim.phase)) * 0.07 * anim.amp + Math.sin(t * 2.1 + i * 0.7) * 0.012;
-        u.rig.rotation.z = 0;
+        const sw = Math.sin(anim.phase) * amp;
+        const sw2 = -sw;
+        if (u.legL) u.legL.rotation.x = sw * 0.88;
+        if (u.legR) u.legR.rotation.x = sw2 * 0.88;
+        if (u.armL) {
+          u.armL.rotation.x = sw2 * 0.70 + Math.sin(t * 1.8 + i) * 0.018 * (1 - amp);
+          u.armL.rotation.z = -0.065 - amp * 0.035;
+        }
+        if (u.armR) {
+          u.armR.rotation.x = sw * 0.70 - Math.sin(t * 1.8 + i) * 0.018 * (1 - amp);
+          u.armR.rotation.z = 0.065 + amp * 0.035;
+        }
+        u.rig.position.y = Math.abs(Math.sin(anim.phase)) * 0.085 * amp
+          + (1 - amp) * (0.012 + Math.sin(t * 2.0 + i * 0.7) * 0.01);
+        u.rig.rotation.x = amp * 0.095;
+        u.rig.rotation.z = sw * 0.022;
+        if (u.head) {
+          u.head.rotation.x = -amp * 0.05 + Math.sin(t * 1.6 + i * 0.9) * 0.015;
+          u.head.rotation.y = (1 - amp) * Math.sin(t * 0.55 + i * 1.3) * 0.10;
+          u.head.rotation.z = 0;
+        }
       }
       if (u.ponytail) {
-        u.ponytail.rotation.x = 0.22 * anim.amp + Math.sin(anim.phase + i) * 0.14 * anim.amp + (attached ? Math.sin(t * 20 + i) * 0.25 : 0);
+        u.ponytail.rotation.x = 0.18 * amp + Math.sin(anim.phase + i) * 0.16 * amp + (attached ? Math.sin(t * 20 + i) * 0.25 : 0) + Math.sin(t * 1.5 + i) * 0.02;
+        u.ponytail.rotation.z = Math.sin(anim.phase * 0.5 + i) * 0.06 * amp;
       }
       a.position.x += (px - a.position.x) * smooth;
       a.position.z += (pz - a.position.z) * smooth;
+    }
+  }
+
+  // ---------- debu langkah pemain (umpan balik gerak di kamera orang ketiga) ----------
+  const dustPool = [];
+  (function initDust() {
+    const geo = new THREE.RingGeometry(0.16, 0.30, 12); geo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 8; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: 0xb7dd9d, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+      const m = new THREE.Mesh(geo, mat); m.visible = false; m.frustumCulled = false; scene.add(m);
+      dustPool.push({ m: m, mat: mat, life: 0, dur: 0.55, active: false });
+    }
+  })();
+  let dustCursor = 0, dustTimer = 0, dustStep = 0;
+  function spawnDust(x, z, color) {
+    const d = dustPool[dustCursor++ % dustPool.length];
+    d.active = true; d.life = 0; d.dur = 0.55;
+    d.m.visible = true; d.m.position.set(x, 0.072, z); d.m.scale.setScalar(0.6);
+    d.mat.color.setHex(color); d.mat.opacity = 0.4;
+  }
+  function updateFootsteps(dt, activeSim) {
+    for (let i = 0; i < dustPool.length; i++) {
+      const d = dustPool[i]; if (!d.active) continue;
+      d.life += dt;
+      const k = d.life / d.dur;
+      if (k >= 1) { d.active = false; d.m.visible = false; continue; }
+      d.m.scale.setScalar(0.6 + k * 1.85);
+      d.mat.opacity = 0.4 * Math.pow(1 - k, 1.4);
+    }
+    if (screen !== 'game' || !activeSim || activeSim.phase !== 'playing') return;
+    const p = activeSim.players[0];
+    if (!p || !p.alive) return;
+    const speed = Math.hypot(p.vx || 0, p.vz || 0);
+    if (speed > 2.4 && p.attachedBombId < 0) {
+      dustTimer -= dt;
+      if (dustTimer <= 0) {
+        dustTimer = 0.17;
+        dustStep++;
+        const side = (dustStep % 2) ? 1 : -1;
+        const sinY = Math.sin(p.yaw), cosY = Math.cos(p.yaw);
+        const bx = p.x - sinY * 0.38 + cosY * side * 0.24;
+        const bz = p.z - cosY * 0.38 - sinY * side * 0.24;
+        const col = arenaLook.theme === 'classic' ? 0x8fe3ff : (arenaLook.theme === 'ruins' ? 0xe2d4b8 : 0xb7dd9d);
+        spawnDust(bx, bz, col);
+      }
+    } else {
+      dustTimer = Math.min(dustTimer, 0.04);
     }
   }
 
@@ -1453,16 +1937,18 @@
   // Kamera orang ketiga untuk gameplay: perspektif, mengikuti pemain dari
   // belakang. Dinding arena hanya setinggi 3 unit sehingga kamera yang lebih
   // tinggi tetap melihat karakter dengan jelas di atas labirin.
-  const TP_FOV = 60;
-  const TP_DIST = 12.5;
-  const TP_HEIGHT = 8.2;
-  const TP_LOOK_AHEAD = 5.0;
-  const TP_LOOK_Y = 3.2;
+  const TP_FOV_BASE = 60;
+  const TP_FOV_SPRINT = 7;
+  const TP_DIST = 11.8;
+  const TP_HEIGHT = 7.6;
+  const TP_LOOK_AHEAD = 4.4;
+  const TP_LOOK_Y = 3.0;
   const TP_CAM_BOUND = W / 2 + 4;
   const tpLook = new THREE.Vector3();
   const tpDesired = new THREE.Vector3();
   const tpFocusPos = new THREE.Vector3();
   let tpFocusIdx = 0, tpFocusInit = false;
+  let tpSpeedSmooth = 0;
 
   function pickThirdPersonIndex(activeSim) {
     const players = activeSim.players;
@@ -1514,8 +2000,20 @@
       tpDesired.z = tpFocusPos.z + offZ * boundT;
     }
     const actualDist = Math.hypot(tpDesired.x - tpFocusPos.x, tpDesired.z - tpFocusPos.z);
-    const ahead = TP_LOOK_AHEAD * clamp(actualDist / TP_DIST, 0.35, 1);
-    tpLook.set(tpFocusPos.x + fx * ahead, TP_LOOK_Y, tpFocusPos.z + fz * ahead);
+    // FOV dinamis + look-ahead mengikuti kecepatan agar gerak terasa hidup.
+    const speed = Math.hypot(p.vx || 0, p.vz || 0);
+    const maxSpeed = (activeSim.cfg && activeSim.cfg.PLAYER_SPEED) || 9.2;
+    const speedF = clamp(speed / (maxSpeed * 0.95), 0, 1);
+    tpSpeedSmooth += (speedF - tpSpeedSmooth) * (1 - Math.exp(-Math.max(0, dt) * 5.2));
+    const ahead = TP_LOOK_AHEAD * clamp(actualDist / TP_DIST, 0.35, 1) * (1 + tpSpeedSmooth * 0.2);
+    const leadX = clamp((p.vx || 0) * 0.16, -1.3, 1.3);
+    const leadZ = clamp((p.vz || 0) * 0.16, -1.3, 1.3);
+    tpLook.set(tpFocusPos.x + fx * ahead + leadX, TP_LOOK_Y - tpSpeedSmooth * 0.15, tpFocusPos.z + fz * ahead + leadZ);
+    const targetFov = TP_FOV_BASE + tpSpeedSmooth * TP_FOV_SPRINT;
+    if (Math.abs(tpCam.fov - targetFov) > 0.01) {
+      tpCam.fov += (targetFov - tpCam.fov) * (1 - Math.exp(-Math.max(0, dt) * 5.5));
+      tpCam.updateProjectionMatrix();
+    }
     return true;
   }
 
@@ -2211,52 +2709,94 @@
   joyEl.addEventListener('pointercancel', endJoy);
   joyEl.addEventListener('lostpointercapture', endJoy);
 
-  // Kontrol peta: hanya swipe horizontal untuk memutar 120°. Kamera tidak
-  // bisa di-zoom atau digeser; fokus tetap di tengah arena.
+  // Orbit kamera: target yaw kontinu + smoothing eksponensial + inertia.
+  // Drag horizontal mouse/sentuh di canvas langsung memutar target; pinch dua
+  // jari diabaikan; klik mouse tanpa geser tetap memicu mash.
+  function perfNow() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
   function changeCameraRotation(delta, persist) {
     if (delta) {
-      cameraRotation = (cameraRotation + delta) % (Math.PI * 2);
-      if (cameraRotation < 0) cameraRotation += Math.PI * 2;
-      fitCamera();
+      cameraInertia = 0;
+      cameraTarget = normAngle(cameraTarget + delta);
+      markCameraDirty();
+      if (screen !== 'game') fitCamera();
     }
-    if (persist) {
-      try { localStorage.setItem('sba_map_rotation', String(cameraRotation)); } catch (e) {}
-    }
+    if (persist) flushCameraSave(0, true);
   }
   function rotateMap(direction) {
-    changeCameraRotation(direction * Math.PI * 2 / 3, true);
+    changeCameraRotation(direction * CAM_ROT_STEP, true);
     sfx.click();
   }
-  let cameraPointer = null;
+  // Jumlah pointer aktif di canvas (untuk mendeteksi pinch dua jari).
   const cameraTouches = new Set();
+  function cancelCameraDrag() {
+    cameraPointer = null;
+  }
   renderer.domElement.addEventListener('pointerdown', function (e) {
     if (screen !== 'game' && screen !== 'results') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     cameraTouches.add(e.pointerId);
-    if (cameraTouches.size === 1) {
-      cameraPointer = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, rotated: false };
-    } else {
-      // Dua jari (pinch) tidak lagi mengubah kamera sama sekali.
-      cameraPointer = null;
-    }
     try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
+    if (cameraTouches.size === 1) {
+      cameraPointer = {
+        id: e.pointerId,
+        pointerType: e.pointerType || 'mouse',
+        lastX: e.clientX, lastY: e.clientY,
+        startX: e.clientX, startY: e.clientY,
+        moved: false,
+        vel: 0,
+        lastT: perfNow(),
+        sens: CAM_DRAG_SENS * (e.pointerType === 'touch' || e.pointerType === 'pen' ? 1.15 : 1)
+      };
+      cameraInertia = 0;
+    } else {
+      // Dua jari atau lebih: pinch tidak mengubah kamera sama sekali.
+      cancelCameraDrag();
+      cameraInertia = 0;
+    }
   });
   renderer.domElement.addEventListener('pointermove', function (e) {
     if (!cameraPointer || cameraPointer.id !== e.pointerId || cameraTouches.size !== 1) return;
-    const totalX = e.clientX - cameraPointer.x, totalY = e.clientY - cameraPointer.y;
-    if (Math.hypot(totalX, totalY) > 5) cameraPointer.moved = true;
-    if (!cameraPointer.moved) return;
-    if (!cameraPointer.rotated &&
-        Math.abs(totalX) >= 30 && Math.abs(totalX) > Math.abs(totalY) * 1.15) {
-      cameraPointer.rotated = true;
-      rotateMap(totalX > 0 ? 1 : -1);
+    const dx = e.clientX - cameraPointer.lastX;
+    const dy = e.clientY - cameraPointer.lastY;
+    if (dx === 0 && dy === 0) return;
+    cameraPointer.lastX = e.clientX;
+    cameraPointer.lastY = e.clientY;
+    if (!cameraPointer.moved &&
+        Math.hypot(e.clientX - cameraPointer.startX, e.clientY - cameraPointer.startY) > 4) {
+      cameraPointer.moved = true;
     }
+    if (!cameraPointer.moved) return;
+    const now = perfNow();
+    const dtm = Math.max(0.008, Math.min(0.12, (now - cameraPointer.lastT) / 1000));
+    const instVel = clamp((dx * cameraPointer.sens) / dtm, -11, 11);
+    cameraPointer.vel += (instVel - cameraPointer.vel) * 0.42;
+    cameraPointer.lastT = now;
+    cameraTarget = normAngle(cameraTarget + dx * cameraPointer.sens);
+    markCameraDirty();
+    if (screen !== 'game') fitCamera();
     e.preventDefault();
   });
   function endCameraPointer(e) {
-    const wasClick = e && cameraPointer && cameraPointer.id === e.pointerId && !cameraPointer.moved && e.pointerType === 'mouse';
-    if (e) cameraTouches.delete(e.pointerId);
+    if (!cameraTouches.has(e.pointerId)) return;
+    cameraTouches.delete(e.pointerId);
+    const active = cameraPointer && cameraPointer.id === e.pointerId ? cameraPointer : null;
+    if (!active) {
+      if (cameraTouches.size === 0) cameraInertia = 0;
+      return;
+    }
     cameraPointer = null;
-    if (wasClick && screen === 'game') { sfx.unlock(); doMash(); }
+    if (e.type !== 'pointerup') return;
+    if (active.pointerType === 'mouse' && !active.moved) {
+      if (screen === 'game') { sfx.unlock(); doMash(); }
+      return;
+    }
+    if (active.moved && cameraTouches.size === 0) {
+      const idle = perfNow() - active.lastT;
+      if (idle < 110) {
+        const mult = active.pointerType === 'mouse' ? 0.58 : 0.72;
+        cameraInertia = clamp(active.vel * mult, -CAM_INERTIA_MAX, CAM_INERTIA_MAX);
+      }
+    }
   }
   renderer.domElement.addEventListener('pointerup', endCameraPointer);
   renderer.domElement.addEventListener('pointercancel', endCameraPointer);
@@ -2522,6 +3062,7 @@
     if (dt > 0.1) dt = 0.1;
     const t = now;
 
+    updateCameraOrbit(dt, screen === 'game');
     if (screen === 'game' && sim) {
       readInput();
       if (sim.phase !== 'ended' && !manualClock && !document.hidden) {
@@ -2556,6 +3097,8 @@
     syncHighlight(t, activeSim);
     updateFx(dt);
     updateArenaAmbient(t);
+    updateArenaDecor(t);
+    updateFootsteps(dt, activeSim);
     renderFrame(dt, t);
     if (screen === 'menu') updateCharacterPreview(dt, t);
   }
@@ -2594,10 +3137,23 @@
       menu: enterMenu,
       mash: doMash,
       attachNow: function () { debugMode = 'attach'; debugAttachAt = -1; debugAttachDone = false; debugAttachTick(); },
+      get camera() { return { rotation: cameraRotation, target: cameraTarget, inertia: cameraInertia, fov: tpCam.fov }; },
+      rotate: rotateMap,
+      orbit: function (dt, allowKeys) {
+        updateCameraOrbit(dt, allowKeys !== false);
+        fitCamera();
+        return { rotation: cameraRotation, target: cameraTarget, inertia: cameraInertia, fov: tpCam.fov };
+      },
+      setRotation: function (rot) {
+        cameraRotation = cameraTarget = normAngle(rot || 0);
+        cameraInertia = 0; cameraPointer = null; cameraTouches.clear();
+        flushCameraSave(0, true); fitCamera();
+      },
       step: function (n) {
         if (!sim) return;
-        readInput();
         for (let i = 0; i < (n || 1); i++) {
+          updateCameraOrbit(STEP, true);
+          readInput();
           if (sim.phase === 'playing') { debugAttachTick(); sim.setInput(input.x, input.z); }
           sim.step(STEP);
           flushEvents();
