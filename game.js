@@ -313,37 +313,46 @@
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   $('stage').appendChild(renderer.domElement);
 
-  // framing: proyeksikan kotak arena ke bidang kamera supaya selalu pas
+  // framing: proyeksikan kotak arena ke bidang kamera dasar supaya selalu pas.
+  // Koordinat dasar ini nanti diputar di bidang layar mengikuti roll kamera.
   cam.position.copy(CAM_BASE);
-  cam.up.set(0, 1, 0);
+  cam.up.copy(CAM_SCREEN_UP);
   cam.lookAt(CAM_TARGET);
   cam.updateMatrixWorld(true);
 
-  const camBounds = (function () {
-    const fwd = CAM_DIR.clone().negate();
-    const right = new THREE.Vector3().crossVectors(fwd, cam.up).normalize();
-    const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
+  const camBoundPoints = (function () {
     const half = W / 2 + WALL_T / 2 + 0.1;
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    const points = [];
     for (let ix = -1; ix <= 1; ix += 2) {
       for (let iz = -1; iz <= 1; iz += 2) {
         for (let iy = 0; iy < 2; iy++) {
           const p = new THREE.Vector3(ix * half, iy ? WALL_H + 0.24 : 0, iz * half).sub(CAM_TARGET);
-          const sx = p.dot(right), sy = p.dot(up);
-          minX = Math.min(minX, sx); maxX = Math.max(maxX, sx);
-          minY = Math.min(minY, sy); maxY = Math.max(maxY, sy);
+          points.push({ x: p.dot(CAM_RIGHT), y: p.dot(CAM_SCREEN_UP) });
         }
       }
     }
-    return { minX: minX, maxX: maxX, minY: minY, maxY: maxY };
+    return points;
   })();
 
+  let lastRenderW = 0, lastRenderH = 0;
   function fitCamera() {
     const aspect = window.innerWidth / window.innerHeight;
-    const bw = camBounds.maxX - camBounds.minX;
-    const bh = camBounds.maxY - camBounds.minY;
-    const cx = (camBounds.minX + camBounds.maxX) / 2;
-    const cy = (camBounds.minY + camBounds.maxY) / 2;
+    const cr = Math.cos(cameraRotation), sr = Math.sin(cameraRotation);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let i = 0; i < camBoundPoints.length; i++) {
+      const pt = camBoundPoints[i];
+      // Rotasi visual searah jarum jam sebesar cameraRotation (sumbu layar: x kanan, y atas).
+      const rx = cr * pt.x + sr * pt.y;
+      const ry = -sr * pt.x + cr * pt.y;
+      if (rx < minX) minX = rx;
+      if (rx > maxX) maxX = rx;
+      if (ry < minY) minY = ry;
+      if (ry > maxY) maxY = ry;
+    }
+    const bw = maxX - minX;
+    const bh = maxY - minY;
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
     const mapFill = 0.94;
     baseViewH = Math.max(bh / mapFill, (bw / mapFill) / aspect);
     baseViewW = baseViewH * aspect;
@@ -352,7 +361,10 @@
     cam.left = cx - viewW / 2; cam.right = cx + viewW / 2;
     cam.top = cy + viewH / 2; cam.bottom = cy - viewH / 2;
     cam.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    if (lastRenderW !== window.innerWidth || lastRenderH !== window.innerHeight) {
+      lastRenderW = window.innerWidth; lastRenderH = window.innerHeight;
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
   }
   fitCamera();
   window.addEventListener('resize', fitCamera);
@@ -1425,16 +1437,16 @@
   const camPos = new THREE.Vector3();
   const camDriftDir = new THREE.Vector3();
   function renderFrame(dt, t) {
+    const inGame = screen === 'game' || screen === 'results';
     const viewTarget = CAM_TARGET.clone().add(cameraPan);
-    if (screen === 'game' || screen === 'results') {
+    if (inGame) {
+      // Kamera tidak mengorbit: posisi kamera tetap, lalu di-roll di sumbu pandang
+      // supaya bentuk peta berputar kaku tanpa berubah siluet.
       camPos.copy(CAM_BASE).add(cameraPan);
     } else {
       const ang = Math.sin(t * 0.14) * 0.045;
-      camDriftDir.copy(CAM_DIR).applyAxisAngle(Y_AXIS, cameraRotation + ang);
+      camDriftDir.copy(CAM_DIR).applyAxisAngle(Y_AXIS, ang);
       camPos.copy(CAM_TARGET).addScaledVector(camDriftDir, CAM_DIST);
-    }
-    if (screen === 'game' || screen === 'results') {
-      camPos.copy(CAM_BASE).sub(CAM_TARGET).applyAxisAngle(Y_AXIS, cameraRotation).add(CAM_TARGET).add(cameraPan);
     }
     let k = 0;
     if (shakeT > 0) {
@@ -1450,6 +1462,8 @@
       camPos.z += Math.cos(t * 89) * k;
     }
     cam.position.copy(camPos);
+    const rollC = Math.cos(cameraRotation), rollS = Math.sin(cameraRotation);
+    cam.up.copy(CAM_SCREEN_UP).multiplyScalar(rollC).addScaledVector(CAM_RIGHT, -rollS).normalize();
     cam.lookAt(viewTarget);
     renderer.render(scene, cam);
   }
@@ -2010,7 +2024,6 @@
   // ============================================================
   const keys = {};
   const input = { x: 0, z: 0 };
-  const S = Math.SQRT1_2;
   const joyEl = $('joystick'), joyKnob = $('joy-knob'), mashBtn = $('mash-btn');
   let joyActive = false, joyPointer = null, joyCx = 0, joyCy = 0;
   const joyVec = { x: 0, y: 0 };
@@ -2048,26 +2061,31 @@
     if (document.hidden) { keysReset(); acc = 0; lastTs = 0; }
   });
 
-  // WASD / panah screen-relative terhadap kamera isometrik:
-  // W = (-S,-S), S = (S,S), D = (S,-S), A = (-S,S) di bidang (x,z)
+  // WASD / panah / joystick relatif terhadap layar, termasuk setelah peta diputar.
+  // Input layar dipetakan ke bidang tanah (x,z) dengan proyeksi balik kamera isometrik.
   function readInput() {
-    let ix = 0, iz = 0;
-    if (keys['KeyW'] || keys['ArrowUp']) { ix -= S; iz -= S; }
-    if (keys['KeyS'] || keys['ArrowDown']) { ix += S; iz += S; }
-    if (keys['KeyD'] || keys['ArrowRight']) { ix += S; iz -= S; }
-    if (keys['KeyA'] || keys['ArrowLeft']) { ix -= S; iz += S; }
-    if (joyActive) {
-      const jx = joyVec.x, jy = joyVec.y;
-      ix += (jx - jy) * S; iz += (-jx - jy) * S;
-    }
-    // Pertahankan kontrol relatif terhadap layar setelah kamera diputar.
+    let sx = 0, sy = 0;
+    if (keys['KeyW'] || keys['ArrowUp']) sy += 1;
+    if (keys['KeyS'] || keys['ArrowDown']) sy -= 1;
+    if (keys['KeyD'] || keys['ArrowRight']) sx += 1;
+    if (keys['KeyA'] || keys['ArrowLeft']) sx -= 1;
+    if (joyActive) { sx += joyVec.x; sy += joyVec.y; }
+    const screenLen = Math.hypot(sx, sy);
+    const amount = Math.min(1, screenLen);
+    if (screenLen < 1e-6) { input.x = 0; input.z = 0; return; }
+    sx /= screenLen; sy /= screenLen;
+    // Arah layar dasar sebelum di-roll (kebalikan rotasi visual searah jarum jam).
     const cr = Math.cos(cameraRotation), sr = Math.sin(cameraRotation);
-    const rotatedX = ix * cr + iz * sr;
-    iz = -ix * sr + iz * cr;
-    ix = rotatedX;
-    const len = Math.hypot(ix, iz);
-    if (len > 1) { ix /= len; iz /= len; }
-    input.x = ix; input.z = iz;
+    const bx = cr * sx - sr * sy;
+    const by = sr * sx + cr * sy;
+    // Layar isometrik memendekkan sumbu atas sebesar 1/sqrt(3), jadi kompensasi saat
+    // memetakan kembali ke bidang tanah supaya gerak pemain sejajar arah input layar.
+    const upAmount = Math.sqrt(3) * by;
+    const wx = bx - upAmount;
+    const wz = -bx - upAmount;
+    const wl = Math.hypot(wx, wz) || 1;
+    input.x = (wx / wl) * amount;
+    input.z = (wz / wl) * amount;
   }
 
   function updateJoy(e) {
@@ -2104,8 +2122,9 @@
   }
   function panCamera(dx, dy) {
     const scale = baseViewH / Math.max(1, renderer.domElement.clientHeight);
-    const right = CAM_RIGHT.clone().applyAxisAngle(Y_AXIS, cameraRotation);
-    const screenUp = CAM_SCREEN_UP.clone().applyAxisAngle(Y_AXIS, cameraRotation);
+    const cr = Math.cos(cameraRotation), sr = Math.sin(cameraRotation);
+    const right = CAM_RIGHT.clone().multiplyScalar(cr).addScaledVector(CAM_SCREEN_UP, sr);
+    const screenUp = CAM_SCREEN_UP.clone().multiplyScalar(cr).addScaledVector(CAM_RIGHT, -sr);
     cameraPan.addScaledVector(right, -dx * scale);
     cameraPan.addScaledVector(screenUp, dy * scale);
     cameraPan.x = clamp(cameraPan.x, -48, 48);
@@ -2113,8 +2132,11 @@
     cameraPan.z = clamp(cameraPan.z, -48, 48);
   }
   function changeCameraRotation(delta, persist) {
-    cameraRotation = (cameraRotation + delta) % (Math.PI * 2);
-    if (cameraRotation < 0) cameraRotation += Math.PI * 2;
+    if (delta) {
+      cameraRotation = (cameraRotation + delta) % (Math.PI * 2);
+      if (cameraRotation < 0) cameraRotation += Math.PI * 2;
+      fitCamera();
+    }
     if (persist) {
       try { localStorage.setItem('sba_map_rotation', String(cameraRotation)); } catch (e) {}
     }
